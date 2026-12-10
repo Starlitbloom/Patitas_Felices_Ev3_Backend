@@ -6,6 +6,8 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.format.TextStyle;
+import java.time.format.DateTimeFormatter;
+import java.util.TreeSet;
 
 import java.util.List;
 import java.util.Locale;
@@ -123,6 +125,80 @@ public class CitaService {
 
         return citaRepository.findAll();
     }
+    /**
+ * Obtiene los horarios ocupados de un veterinario
+ * en una fecha determinada.
+ *
+ * Considera la duracion de las citas pendientes
+ * y confirmadas registradas en MySQL.
+ */
+@Transactional(readOnly = true)
+public List<String> obtenerHorariosOcupados(
+        Long veterinarioId,
+        LocalDate fecha) {
+
+    if (veterinarioId == null
+            || veterinarioId <= 0
+            || fecha == null) {
+
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "El veterinario y la fecha son obligatorios"
+        );
+    }
+
+    // Verificar que el veterinario exista.
+    buscarVeterinario(veterinarioId);
+
+    // Consultar las citas reales de MySQL.
+    List<Cita> citasExistentes =
+            citaRepository
+                .findByVeterinarioIdAndFechaAndEstadoInOrderByHoraAsc(
+                        veterinarioId,
+                        fecha,
+                        ESTADOS_OCUPADOS
+                );
+
+    // Evitar horarios duplicados y mantener el orden.
+    Set<String> horariosOcupados = new TreeSet<>();
+
+    DateTimeFormatter formato =
+            DateTimeFormatter.ofPattern("HH:mm");
+
+    for (Cita cita : citasExistentes) {
+
+        LocalTime inicio = cita.getHora();
+
+        int duracion =
+                cita.getDuracionMinutos() != null
+                && cita.getDuracionMinutos() > 0
+                ? cita.getDuracionMinutos()
+                : DURACION_PREDETERMINADA;
+
+        int minutoInicio =
+                inicio.getHour() * 60 + inicio.getMinute();
+
+        int minutoFin =
+                Math.min(minutoInicio + duracion, 1440);
+
+        // Registrar cada minuto ocupado por la cita.
+        for (int minuto = minutoInicio;
+                minuto < minutoFin;
+                minuto++) {
+
+            LocalTime hora = LocalTime.of(
+                    minuto / 60,
+                    minuto % 60
+            );
+
+            horariosOcupados.add(
+                    hora.format(formato)
+            );
+        }
+    }
+
+    return List.copyOf(horariosOcupados);
+}
 
     /**
      * Obtiene las citas pertenecientes
@@ -542,7 +618,7 @@ public class CitaService {
 
             VeterinarioDatos veterinario = veterinarioClient
                     .get()
-                    .uri("/api/veterinarios/{id}", id)
+                    .uri("/api/v1/veterinarios/{id}", id)
                     .retrieve()
                     .body(VeterinarioDatos.class);
 

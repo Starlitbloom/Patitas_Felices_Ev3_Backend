@@ -17,6 +17,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.RequestParam;
+
 import com.patitas.cita_service.model.Cita;
 import com.patitas.cita_service.service.CitaService;
 
@@ -62,6 +66,28 @@ public class CitaController {
      * Lombok genera el constructor para inyectarlo.
      */
     private final CitaService citaService;
+    /**
+ * Consulta los horarios ocupados de un veterinario
+ * en una fecha determinada.
+ *
+ * Permite al frontend mostrar los horarios disponibles
+ * sin revelar los datos personales de otros clientes.
+ */
+@PreAuthorize("isAuthenticated()")
+@GetMapping("/horarios-ocupados")
+public ResponseEntity<List<String>> obtenerHorariosOcupados(
+        @RequestParam Long veterinarioId,
+        @RequestParam
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+        LocalDate fecha) {
+
+    return ResponseEntity.ok(
+            citaService.obtenerHorariosOcupados(
+                    veterinarioId,
+                    fecha
+            )
+    );
+}
 
     /**
      * Obtiene todas las citas registradas.
