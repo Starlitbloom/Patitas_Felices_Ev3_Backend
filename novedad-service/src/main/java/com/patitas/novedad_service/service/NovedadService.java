@@ -45,6 +45,15 @@ public class NovedadService {
 
         novedad.setTitulo(datos.getTitulo());
         novedad.setDescripcion(datos.getDescripcion());
+        novedad.setSubtitulo(datos.getSubtitulo());
+        novedad.setParrafo1(datos.getParrafo1());
+        novedad.setParrafo2(datos.getParrafo2());
+        novedad.setConsejo(datos.getConsejo());
+        novedad.setSubtituloDos(datos.getSubtituloDos());
+        novedad.setParrafo3(datos.getParrafo3());
+        novedad.setRecomendacion1(datos.getRecomendacion1());
+        novedad.setRecomendacion2(datos.getRecomendacion2());
+        novedad.setRecomendacion3(datos.getRecomendacion3());
         novedad.setImagenUrl(datos.getImagenUrl());
         if (datos.getCategoria() != null) {
             novedad.setCategoria(datos.getCategoria());

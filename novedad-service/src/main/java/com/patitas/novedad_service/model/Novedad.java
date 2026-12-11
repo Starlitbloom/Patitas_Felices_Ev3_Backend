@@ -24,6 +24,36 @@ public class Novedad {
     @Column(nullable = false, length = 2000)
     private String descripcion;
 
+    // Contenido completo del articulo.
+
+    @Column(length = 150)
+    private String subtitulo;
+
+    @Column(columnDefinition = "TEXT")
+    private String parrafo1;
+
+    @Column(columnDefinition = "TEXT")
+    private String parrafo2;
+
+    @Column(length = 1000)
+    private String consejo;
+
+    @Column(length = 150)
+    private String subtituloDos;
+
+    @Column(columnDefinition = "TEXT")
+    private String parrafo3;
+
+    @Column(length = 500)
+    private String recomendacion1;
+
+    @Column(length = 500)
+    private String recomendacion2;
+
+    @Column(length = 500)
+    private String recomendacion3;
+
+
     @Size(max = 500, message = "La URL de imagen no puede superar los 500 caracteres")
     @Column(length = 500)
     private String imagenUrl;
@@ -110,4 +140,77 @@ public class Novedad {
     public void setActiva(Boolean activa) {
         this.activa = activa;
     }
+
+    public String getSubtitulo() {
+        return subtitulo;
+    }
+
+    public void setSubtitulo(String subtitulo) {
+        this.subtitulo = subtitulo;
+    }
+
+    public String getParrafo1() {
+        return parrafo1;
+    }
+
+    public void setParrafo1(String parrafo1) {
+        this.parrafo1 = parrafo1;
+    }
+
+    public String getParrafo2() {
+        return parrafo2;
+    }
+
+    public void setParrafo2(String parrafo2) {
+        this.parrafo2 = parrafo2;
+    }
+
+    public String getConsejo() {
+        return consejo;
+    }
+
+    public void setConsejo(String consejo) {
+        this.consejo = consejo;
+    }
+
+    public String getSubtituloDos() {
+        return subtituloDos;
+    }
+
+    public void setSubtituloDos(String subtituloDos) {
+        this.subtituloDos = subtituloDos;
+    }
+
+    public String getParrafo3() {
+        return parrafo3;
+    }
+
+    public void setParrafo3(String parrafo3) {
+        this.parrafo3 = parrafo3;
+    }
+
+    public String getRecomendacion1() {
+        return recomendacion1;
+    }
+
+    public void setRecomendacion1(String recomendacion1) {
+        this.recomendacion1 = recomendacion1;
+    }
+
+    public String getRecomendacion2() {
+        return recomendacion2;
+    }
+
+    public void setRecomendacion2(String recomendacion2) {
+        this.recomendacion2 = recomendacion2;
+    }
+
+    public String getRecomendacion3() {
+        return recomendacion3;
+    }
+
+    public void setRecomendacion3(String recomendacion3) {
+        this.recomendacion3 = recomendacion3;
+    }
+
 }
