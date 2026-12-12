@@ -16,6 +16,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 
 // Importaciones para validar los datos ingresados.
 import jakarta.validation.constraints.Email;
@@ -173,9 +175,9 @@ public class Veterinario {
      * Se utiliza en el frontend React para
      * mostrar su fotografia o imagen de perfil.
      */
-    @NotBlank(message = "La imagen es obligatoria")
+    
     @Column(nullable = false, length = 500)
-    private String imagen;
+    private String imagen = "/img/default-veterinario.png";
 
     /**
      * Correo electronico de contacto.
@@ -188,4 +190,17 @@ public class Veterinario {
     @Email(message = "El correo debe tener un formato valido")
     @Column(nullable = false, unique = true, length = 150)
     private String correo;
+
+    /**
+     * Asigna una imagen predeterminada cuando
+     * el veterinario no tiene fotografia.
+     */
+    @PrePersist
+    @PreUpdate
+    public void asignarImagenPredeterminada() {
+        if (imagen == null || imagen.isBlank()) {
+            imagen = "/img/default-veterinario.png";
+        }
+    }
+
 }
