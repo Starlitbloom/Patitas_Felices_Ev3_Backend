@@ -3,6 +3,7 @@ package com.patitas.veterinario_service.service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,22 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class VeterinarioService {
+
+    private static final Set<String> CORREOS_ORIGINALES = Set.of(
+        "f.rios@patitasfelices.cl",
+        "m.contreras@patitasfelices.cl",
+        "i.pavez@patitasfelices.cl",
+        "c.bravo@patitasfelices.cl",
+        "recepcion@patitasfelices.cl"
+    );
+
+    private boolean esOriginal(Veterinario veterinario) {
+        return veterinario.getCorreo() != null &&
+            CORREOS_ORIGINALES.contains(
+                veterinario.getCorreo().trim().toLowerCase(Locale.ROOT)
+            );
+    }
+
 
     /**
      * Repositorio utilizado para realizar operaciones
@@ -85,6 +102,8 @@ public class VeterinarioService {
     @Transactional
     public Veterinario crearVeterinario(Veterinario veterinario) {
 
+        validarJornadaClinica(veterinario);
+
         String correo = normalizarCorreo(veterinario.getCorreo());
 
         if (veterinarioRepository.existsByCorreoIgnoreCase(correo)) {
@@ -122,7 +141,18 @@ public class VeterinarioService {
         // Buscar el veterinario existente.
         Veterinario veterinario = obtenerVeterinarioPorId(id);
 
+        validarJornadaClinica(datos);
+
         String correo = normalizarCorreo(datos.getCorreo());
+
+        if (esOriginal(veterinario) &&
+            !correo.equalsIgnoreCase(veterinario.getCorreo())) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "El correo de un integrante original no se puede modificar"
+            );
+        }
 
         // Evitar que dos veterinarios compartan el mismo correo.
         veterinarioRepository.findByCorreoIgnoreCase(correo)
@@ -167,6 +197,13 @@ public class VeterinarioService {
 
         Veterinario veterinario = obtenerVeterinarioPorId(id);
 
+        if (esOriginal(veterinario)) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "No se puede eliminar un integrante original"
+            );
+        }
+
         veterinarioRepository.delete(veterinario);
     }
 
@@ -177,6 +214,72 @@ public class VeterinarioService {
      * @param correo Correo recibido.
      * @return Correo en minusculas y sin espacios externos.
      */
+    
+    /**
+     * Valida los dias y horarios permitidos por la clinica.
+     */
+    private void validarJornadaClinica(Veterinario veterinario) {
+
+        List<String> diasPermitidos = List.of(
+            "lunes", "martes", "miércoles",
+            "jueves", "viernes"
+        );
+
+        if (veterinario.getDias() == null
+                || veterinario.getDias().isEmpty()
+                || veterinario.getDias().stream().anyMatch(d ->
+                    d == null || !diasPermitidos.contains(
+                        d.trim().toLowerCase(Locale.ROOT)
+                    ))) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Los dias de atencion deben ser de lunes a viernes"
+            );
+        }
+
+        String horario = veterinario.getHorario();
+
+        if (horario == null ||
+            !horario.matches("\\d{2}:\\d{2}\\s*-\\s*\\d{2}:\\d{2}")) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "El horario ingresado no es valido"
+            );
+        }
+
+        try {
+
+            String[] partes = horario.split("\\s*-\\s*");
+
+            java.time.LocalTime inicio =
+                java.time.LocalTime.parse(partes[0]);
+
+            java.time.LocalTime fin =
+                java.time.LocalTime.parse(partes[1]);
+
+            if (inicio.isBefore(java.time.LocalTime.of(9, 0))
+                    || fin.isAfter(java.time.LocalTime.of(19, 0))
+                    || !inicio.isBefore(fin)) {
+
+                throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El horario debe estar entre las 09:00 y las 19:00"
+                );
+            }
+
+            veterinario.setHorario(inicio + " - " + fin);
+
+        } catch (java.time.format.DateTimeParseException e) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "El formato de las horas no es valido"
+            );
+        }
+    }
+
     private String normalizarCorreo(String correo) {
 
         if (correo == null || correo.isBlank()) {

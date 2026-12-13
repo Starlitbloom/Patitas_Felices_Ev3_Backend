@@ -14,6 +14,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -70,4 +71,10 @@ public class Notificacion {
     @Column(length = 80, unique = true)
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String referencia;
+
+    // Solo al crear: false = no mandar copia por correo (ej: cuando el otro servicio ya envía
+    // un correo propio más completo). Si no viene, la notificación también llega por correo.
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private Boolean copiaPorCorreo;
 }

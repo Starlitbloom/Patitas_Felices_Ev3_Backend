@@ -31,3 +31,10 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Clave del correo (no subir) ###
+correo-local.properties
+
+### Reportes de errores de Java ###
+hs_err_pid*.log
+replay_pid*.log

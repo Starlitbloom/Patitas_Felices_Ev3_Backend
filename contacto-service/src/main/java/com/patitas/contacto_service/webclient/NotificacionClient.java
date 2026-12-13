@@ -35,6 +35,8 @@ public class NotificacionClient {
         cuerpo.put("mensaje", mensaje);
         cuerpo.put("tipo", tipo);
         cuerpo.put("enlace", enlace);
+        // La respuesta completa se envía en un correo aparte (enviarCorreo), así no llegan dos correos
+        cuerpo.put("copiaPorCorreo", "false");
         try {
             webClient.post()
                 .uri("/notificaciones")

@@ -422,6 +422,9 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | PUT | `/api/v1/mensajes/{id}/estado` | A, R | Cambiar estado |
 | PUT | `/api/v1/mensajes/{id}/responder` | A, R | Responder un mensaje |
 | DELETE | `/api/v1/mensajes/{id}` | A | Eliminar mensaje |
+| POST | `/api/v1/encuestas` | Público | Encuesta de satisfacción: 5 notas de 1 a 5 estrellas (QR del carnet) |
+| GET | `/api/v1/encuestas` | A, R | Listar encuestas |
+| GET | `/api/v1/encuestas/estadisticas` | A | Promedios por pregunta, veterinario y servicio (Reportes) |
 
 ### notificacion-service (8089)
 
@@ -449,7 +452,7 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | GET | `/api/v1/reportes/completo` | A | Reporte completo |
 | GET | `/api/v1/reportes/exportar` | A | Exportar reporte |
 | GET | `/api/v1/reportes/exportar/pdf` | A | Reporte general en PDF |
-| GET | `/api/v1/reportes/carnet/mascotas/{id}` | Dueño, A, R | Carnet de la mascota en PDF (portada con foto, datos, vacunas, atenciones y QR) |
+| GET | `/api/v1/reportes/carnet/mascotas/{id}` | Dueño, A, R | Carnet de la mascota en PDF (portada con foto, datos, vacunas, atenciones y QR a la encuesta) |
 | GET | `/api/v1/reportes/historial` | A | Historial de reportes generados |
 | GET | `/api/v1/reportes/historial/{id}` | A | Detalle de un reporte |
 | DELETE | `/api/v1/reportes/historial/{id}` | A | Eliminar un reporte del historial |
@@ -566,18 +569,27 @@ Proyecto académico — Desarrollo Fullstack II · Duoc UC · 2026
 
 ---
 
-## ✉️ Correos reales (Mailtrap o Gmail)
+## ✉️ Correos reales (Gmail)
 
-notificacion-service envía los correos (código para recuperar la contraseña, cita confirmada,
-respuesta a un mensaje de contacto, recordatorios). Por defecto están **simulados**: se muestran en la consola.
-Para enviarlos de verdad, define estas variables de entorno antes de iniciar notificacion-service:
+notificacion-service envía los correos: código para recuperar la contraseña, cita confirmada,
+respuesta a un mensaje de contacto, recordatorios y **una copia de cada notificación de la campanita**.
+Por defecto están **simulados**: se muestran en la consola como `[CORREO SIMULADO]`.
 
-| Variable | Mailtrap (pruebas) | Gmail |
-|---|---|---|
-| `CORREO_HABILITADO` | `true` | `true` |
-| `MAIL_HOST` | `sandbox.smtp.mailtrap.io` | `smtp.gmail.com` |
-| `MAIL_PORT` | `2525` | `587` |
-| `MAIL_USERNAME` | usuario del inbox de Mailtrap | tu correo de Gmail |
-| `MAIL_PASSWORD` | contraseña del inbox de Mailtrap | contraseña de aplicación de Google (16 letras) |
+Para que lleguen de verdad:
 
-Nunca subas estas claves a GitHub.
+1. Crea una contraseña de aplicación de Gmail en https://myaccount.google.com/apppasswords
+   (requiere la verificación en 2 pasos activada).
+2. En la carpeta `notificacion-service`, copia `correo-local.properties.ejemplo` como
+   `correo-local.properties` y escribe ahí tu correo y la contraseña de aplicación.
+3. Reinicia notificacion-service.
+
+`correo-local.properties` está en `.gitignore`: la clave **no se sube a GitHub**.
+(También funcionan las variables de entorno `CORREO_HABILITADO`, `MAIL_USERNAME` y `MAIL_PASSWORD`.)
+
+## 📱 QR del carnet desde el celular
+
+El QR de la contraportada del carnet lleva a la encuesta de satisfacción (`/calificar`).
+report-service arma la dirección con la IP del computador en la red WiFi (`carnet.sitio-url=auto`)
+y el frontend se abre en la red porque `vite.config.ts` tiene `server.host: true`.
+El celular debe estar conectado a la **misma red WiFi** que el computador
+(si Windows pregunta por el Firewall al iniciar `npm run dev`, permitir el acceso en redes privadas).

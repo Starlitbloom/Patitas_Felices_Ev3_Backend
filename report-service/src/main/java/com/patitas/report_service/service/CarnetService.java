@@ -1,12 +1,17 @@
 package com.patitas.report_service.service;
 
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,9 +20,12 @@ import java.text.Normalizer;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import javax.imageio.ImageIO;
@@ -26,11 +34,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import com.google.zxing.qrcode.encoder.ByteMatrix;
+import com.google.zxing.qrcode.encoder.Encoder;
+import com.google.zxing.qrcode.encoder.QRCode;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
@@ -45,25 +53,27 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfPageEventHelper;
 import com.lowagie.text.pdf.PdfWriter;
+import com.patitas.report_service.service.DisenoPdf.Peso;
 import com.patitas.report_service.webclient.HistorialClient;
 import com.patitas.report_service.webclient.MascotaClient;
 
 import lombok.RequiredArgsConstructor;
 
 /**
- * Carnet de la mascota en PDF (tamaño A5, como una libreta).
+ * Carnet de la mascota en PDF (tamaño A5).
  *
  * Páginas:
- * 1. Portada: "Carnet de Mascota", foto, nombre, especie, sexo, dueña(o) y N° de ficha.
+ * 1. Portada: fondo del color de la especie (gato celeste, perro rosado, otros lila) con su dibujo,
+ *    la foto de la mascota en una tarjeta blanca y sus datos: nombre, especie, sexo, dueña(o) y N° de ficha.
  * 2. Datos de la mascota, vacunas y últimas atenciones (puede ocupar más de una página).
- * 3. Contraportada: logo y datos de la veterinaria, y un código QR con una pata al centro
- *    que lleva a la ficha de la mascota en el sitio.
+ * 3. Contraportada: logo y datos de la veterinaria y un código QR con patitas que lleva
+ *    a la encuesta de satisfacción (/calificar) para calificar la atención de 1 a 5 estrellas.
  *
- * - Se arma en el momento con los datos actuales de mascota-service e historial-service,
- *   así siempre sale actualizado.
- * - Se reenvía el token del usuario: mascota-service solo entrega la mascota a su dueño,
- *   al administrador y a la recepcionista (si no, responde 404 y el carnet no se genera).
- * - Si historial-service está apagado, el carnet se genera igual, avisando que no se pudo cargar.
+ * Foto: la que subió el dueño; si es una de las fotos de ejemplo (/img/...) se usa la copia
+ * de src/main/resources/carnet/fotos; si no hay foto, el dibujo de su especie.
+ *
+ * El carnet se arma en el momento con los datos actuales y se reenvía el token del usuario:
+ * mascota-service solo entrega la mascota a su dueño, al administrador y a la recepcionista.
  */
 @Service
 @RequiredArgsConstructor
@@ -75,12 +85,41 @@ public class CarnetService {
     private final MascotaClient mascotaClient;
     private final HistorialClient historialClient;
 
-    /** Dirección del sitio: el QR lleva a {sitio}/mascotas/{id}. Se cambia en application.properties. */
-    @Value("${carnet.sitio-url:http://localhost:5173}")
-    private String sitioUrl = "http://localhost:5173";
+    /**
+     * Dirección del sitio (frontend) para el QR. Con "auto" se usa la IP del computador en la red WiFi,
+     * así el QR funciona desde un celular conectado a la misma red (el frontend debe iniciarse con
+     * "npm run dev", que ya usa --host).
+     */
+    @Value("${carnet.sitio-url:auto}")
+    private String sitioUrl = "auto";
+
+    @Value("${carnet.sitio-puerto:5173}")
+    private int sitioPuerto = 5173;
 
     /** Resultado: nombre sugerido del archivo y los bytes del PDF. */
     public record Carnet(String nombreArchivo, byte[] pdf) {}
+
+    /** Colores y dibujo según la especie. */
+    enum Tema {
+        GATO("gato", new Color(227, 238, 249)),
+        PERRO("perro", new Color(248, 229, 237)),
+        OTRO("otro", new Color(238, 231, 249));
+
+        final String dibujo;
+        final Color fondo;
+
+        Tema(String dibujo, Color fondo) {
+            this.dibujo = dibujo;
+            this.fondo = fondo;
+        }
+
+        static Tema de(String especie) {
+            String e = especie == null ? "" : especie.toLowerCase(Locale.ROOT);
+            if (e.contains("gat") || e.contains("felin")) return GATO;
+            if (e.contains("perr")) return PERRO;
+            return OTRO;
+        }
+    }
 
     public Carnet generarCarnet(Long mascotaId, String authHeader) {
         Map<String, Object> mascota = mascotaClient.obtenerMascota(mascotaId, authHeader)
@@ -90,15 +129,60 @@ public class CarnetService {
         List<Map<String, Object>> vacunas = historialClient.listarVacunas(mascotaId, authHeader).orElse(null);
         List<Map<String, Object>> atenciones = historialClient.listarAtenciones(mascotaId, authHeader).orElse(null);
 
-        byte[] qr = generarQrPng(urlQr(mascota), 600);
-        byte[] pdf = crearPdf(mascota, vacunas, atenciones, qr, cargarFoto(texto(mascota.get("imagen"))));
+        Tema tema = Tema.de(texto(mascota.get("especie")));
+        Image foto = cargarFoto(texto(mascota.get("imagen")));
+        if (foto == null) {
+            foto = DisenoPdf.recurso("/carnet/especies/" + tema.dibujo + ".png");
+        }
+        byte[] qr = generarQrPng(urlEncuesta(mascota), 900);
+        byte[] pdf = crearPdf(mascota, tema, foto, vacunas, atenciones, qr);
         return new Carnet("carnet-" + slug(valor(mascota, "nombre")) + ".pdf", pdf);
     }
 
-    /** Dirección a la que lleva el QR: la ficha de la mascota en el sitio. */
-    String urlQr(Map<String, Object> mascota) {
-        String base = sitioUrl == null ? "" : sitioUrl.replaceAll("/+$", "");
-        return base + "/mascotas/" + valor(mascota, "id");
+    /* =========================================================
+       DIRECCIÓN DEL QR: encuesta de satisfacción
+    ========================================================= */
+
+    /** Dirección a la que lleva el QR: la encuesta de satisfacción con la mascota ya indicada. */
+    String urlEncuesta(Map<String, Object> mascota) {
+        return sitio() + "/calificar?mascota=" + valor(mascota, "id");
+    }
+
+    /** "http://192.168.1.50:5173" (IP del computador en la red) o la dirección fija de application.properties. */
+    String sitio() {
+        if (sitioUrl != null && !sitioUrl.isBlank() && !"auto".equalsIgnoreCase(sitioUrl.trim())) {
+            return sitioUrl.trim().replaceAll("/+$", "");
+        }
+        String ip = ipDeLaRed();
+        return "http://" + (ip == null ? "localhost" : ip) + ":" + sitioPuerto;
+    }
+
+    /**
+     * IP del computador en la red WiFi o cableada (192.168.x.x, 10.x.x.x o 172.16-31.x.x).
+     * Se saltan los adaptadores virtuales (VirtualBox, VMware, Hyper-V, WSL, Docker).
+     */
+    static String ipDeLaRed() {
+        try {
+            List<String> candidatas = new ArrayList<>();
+            for (NetworkInterface red : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                String nombre = (red.getDisplayName() + " " + red.getName()).toLowerCase(Locale.ROOT);
+                if (!red.isUp() || red.isLoopback() || red.isVirtual()
+                        || nombre.matches(".*(virtual|vmware|hyper-v|vethernet|wsl|docker|vbox).*")) {
+                    continue;
+                }
+                for (InetAddress direccion : Collections.list(red.getInetAddresses())) {
+                    if (direccion instanceof Inet4Address && direccion.isSiteLocalAddress()) {
+                        candidatas.add(direccion.getHostAddress());
+                    }
+                }
+            }
+            return candidatas.stream()
+                .filter(ip -> ip.startsWith("192.168."))
+                .findFirst()
+                .orElse(candidatas.isEmpty() ? null : candidatas.get(0));
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** "PF-000123": número de ficha a partir del id de la mascota. */
@@ -111,32 +195,69 @@ public class CarnetService {
     }
 
     /* =========================================================
-       CÓDIGO QR CON UNA PATA AL CENTRO
+       CÓDIGO QR CON PATITAS
+       Puntos redondeados que se unen entre sí, las tres esquinas con
+       una pata adentro y una patita rosada al centro.
+       Usa corrección de errores alta (H, hasta 30 %): por eso el
+       celular lo lee aunque tenga dibujos.
     ========================================================= */
 
-    /**
-     * Dibuja el QR en morado con un círculo blanco y una pata rosada al centro.
-     * Usa corrección de errores alta (H, hasta 30 %), por eso se puede tapar el centro
-     * y el celular igual lo lee.
-     */
+    private static final Color QR_COLOR = DisenoPdf.MORADO;
+
     byte[] generarQrPng(String texto, int tamano) {
         try {
             Map<EncodeHintType, Object> opciones = new EnumMap<>(EncodeHintType.class);
             opciones.put(EncodeHintType.CHARACTER_SET, "UTF-8");
-            opciones.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.H);
-            opciones.put(EncodeHintType.MARGIN, 2);
-            BitMatrix matriz = new QRCodeWriter().encode(texto, BarcodeFormat.QR_CODE, tamano, tamano, opciones);
+            QRCode qr = Encoder.encode(texto, ErrorCorrectionLevel.H, opciones);
+            ByteMatrix m = qr.getMatrix();
+            int n = m.getWidth();
+            int margen = 2;
+            double s = (double) tamano / (n + 2 * margen); // tamaño de cada cuadrito
 
-            int ancho = matriz.getWidth();
-            int alto = matriz.getHeight();
-            int morado = DisenoPdf.MORADO.getRGB();
-            BufferedImage imagen = new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_RGB);
-            for (int x = 0; x < ancho; x++) {
-                for (int y = 0; y < alto; y++) {
-                    imagen.setRGB(x, y, matriz.get(x, y) ? morado : 0xFFFFFF);
+            BufferedImage imagen = new BufferedImage(tamano, tamano, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = imagen.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, tamano, tamano);
+
+                // Puntos: un círculo por cuadrito y un "puente" hacia el vecino de la derecha y de abajo
+                g.setColor(QR_COLOR);
+                for (int fila = 0; fila < n; fila++) {
+                    for (int col = 0; col < n; col++) {
+                        if (!oscuro(m, fila, col)) continue;
+                        double x = (col + margen) * s;
+                        double y = (fila + margen) * s;
+                        g.fill(new Ellipse2D.Double(x, y, s, s));
+                        if (oscuro(m, fila, col + 1)) g.fill(new Rectangle2D.Double(x + s / 2, y, s, s));
+                        if (oscuro(m, fila + 1, col)) g.fill(new Rectangle2D.Double(x, y + s / 2, s, s));
+                    }
                 }
+
+                // Esquinas: marco redondeado con una pata adentro
+                int[][] esquinas = { { 0, 0 }, { 0, n - 7 }, { n - 7, 0 } };
+                for (int[] e : esquinas) {
+                    double x = (e[1] + margen) * s;
+                    double y = (e[0] + margen) * s;
+                    g.setColor(QR_COLOR);
+                    g.fill(new RoundRectangle2D.Double(x, y, 7 * s, 7 * s, 4.4 * s, 4.4 * s));
+                    g.setColor(Color.WHITE);
+                    g.fill(new RoundRectangle2D.Double(x + s, y + s, 5 * s, 5 * s, 3 * s, 3 * s));
+                    dibujarPataEsquina(g, x + 3.5 * s, y + 3.5 * s, 3.6 * s, QR_COLOR);
+                }
+
+                // Centro: círculo blanco con borde rosado y una patita rosada
+                double c = tamano / 2.0;
+                double r = tamano * 0.11;
+                g.setColor(Color.WHITE);
+                g.fill(new Ellipse2D.Double(c - r, c - r, 2 * r, 2 * r));
+                g.setColor(DisenoPdf.ROSA);
+                g.setStroke(new java.awt.BasicStroke((float) (r * 0.09)));
+                g.draw(new Ellipse2D.Double(c - r, c - r, 2 * r, 2 * r));
+                dibujarPata(g, c, c, r * 1.25, DisenoPdf.ROSA);
+            } finally {
+                g.dispose();
             }
-            dibujarPata(imagen);
 
             ByteArrayOutputStream png = new ByteArrayOutputStream();
             ImageIO.write(imagen, "png", png);
@@ -146,38 +267,37 @@ public class CarnetService {
         }
     }
 
-    /** Círculo blanco con borde rosado y una pata (almohadilla + 4 dedos) al centro del QR. */
-    private static void dibujarPata(BufferedImage imagen) {
-        Graphics2D g = imagen.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            double c = imagen.getWidth() / 2.0;
-            double r = imagen.getWidth() * 0.14;
+    /** true si el cuadrito es oscuro y no pertenece a una de las tres esquinas (esas se dibujan aparte). */
+    private static boolean oscuro(ByteMatrix m, int fila, int col) {
+        int n = m.getWidth();
+        if (fila < 0 || col < 0 || fila >= n || col >= n) return false;
+        boolean esquina = (fila < 7 && col < 7) || (fila < 7 && col >= n - 7) || (fila >= n - 7 && col < 7);
+        return !esquina && m.get(col, fila) == 1;
+    }
 
-            g.setColor(Color.WHITE);
-            g.fill(new Ellipse2D.Double(c - r, c - r, 2 * r, 2 * r));
-            g.setColor(DisenoPdf.ROSA);
-            g.setStroke(new BasicStroke((float) (r * 0.08)));
-            g.draw(new Ellipse2D.Double(c - r, c - r, 2 * r, 2 * r));
-
-            // Almohadilla
-            double anchoPad = r * 0.95;
-            double altoPad = r * 0.78;
-            double yPad = c + r * 0.28;
-            g.fill(new Ellipse2D.Double(c - anchoPad / 2, yPad - altoPad / 2, anchoPad, altoPad));
-
-            // Dedos
-            double[][] dedos = { { -62, 0.62 }, { -22, 0.66 }, { 22, 0.66 }, { 62, 0.62 } };
-            double radioDedo = r * 0.19;
-            for (double[] d : dedos) {
-                double angulo = Math.toRadians(d[0] - 90);
-                double x = c + Math.cos(angulo) * r * d[1];
-                double y = c + r * 0.05 + Math.sin(angulo) * r * d[1];
-                g.fill(new Ellipse2D.Double(x - radioDedo, y - radioDedo, 2 * radioDedo, 2 * radioDedo));
-            }
-        } finally {
-            g.dispose();
+    /** Pata "gordita" para las esquinas: los dedos tocan la almohadilla para que el lector la vea como un bloque. */
+    private static void dibujarPataEsquina(Graphics2D g, double cx, double cy, double d, Color color) {
+        g.setColor(color);
+        elipse(g, cx, cy + 0.10 * d, 0.42 * d, 0.33 * d);
+        double r = 0.15 * d;
+        for (int lado : new int[] { -1, 1 }) {
+            elipse(g, cx + lado * 0.30 * d, cy - 0.22 * d, r, r * 1.15);
+            elipse(g, cx + lado * 0.11 * d, cy - 0.37 * d, r, r * 1.15);
         }
+    }
+
+    /** Patita clásica: almohadilla y cuatro dedos separados. */
+    private static void dibujarPata(Graphics2D g, double cx, double cy, double d, Color color) {
+        g.setColor(color);
+        elipse(g, cx, cy + 0.20 * d, 0.33 * d, 0.26 * d);
+        double[][] dedos = { { -0.37, -0.10 }, { -0.15, -0.32 }, { 0.15, -0.32 }, { 0.37, -0.10 } };
+        for (double[] dedo : dedos) {
+            elipse(g, cx + dedo[0] * d, cy + dedo[1] * d, 0.135 * d, 0.165 * d);
+        }
+    }
+
+    private static void elipse(Graphics2D g, double cx, double cy, double rx, double ry) {
+        g.fill(new Ellipse2D.Double(cx - rx, cy - ry, 2 * rx, 2 * ry));
     }
 
     /* =========================================================
@@ -185,42 +305,70 @@ public class CarnetService {
     ========================================================= */
 
     /**
-     * La foto puede venir como data URL (subida desde el sitio), como URL completa
-     * o como ruta del sitio ("/img/golden.jpg"), que se descarga desde el frontend.
-     * Si no se puede obtener, la portada muestra una pata en su lugar.
+     * La foto puede venir como:
+     * - data URL (la subió el dueño desde el sitio)
+     * - "/img/golden.jpg": foto de ejemplo; se usa la copia de resources/carnet/fotos o se pide al frontend
+     * - URL completa (http...)
+     * Devuelve null si no hay foto o no se pudo leer (entonces se usa el dibujo de la especie).
      */
     Image cargarFoto(String imagen) {
         try {
-            if (imagen.isEmpty()) {
+            if (imagen == null || imagen.isBlank()) {
                 return null;
             }
             if (imagen.startsWith("data:image")) {
-                String base64 = imagen.substring(imagen.indexOf(',') + 1);
-                return Image.getInstance(Base64.getDecoder().decode(base64));
+                return comoImagen(Base64.getDecoder().decode(imagen.substring(imagen.indexOf(',') + 1)));
             }
-            String url = imagen.startsWith("http") ? imagen : sitioUrl.replaceAll("/+$", "") + imagen;
-            HttpClient cliente = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            if (imagen.startsWith("/img/")) {
+                byte[] copia = DisenoPdf.bytesRecurso("/carnet/fotos/" + imagen.substring(5));
+                if (copia != null) {
+                    return comoImagen(copia);
+                }
+                for (String base : new String[] { "http://127.0.0.1:" + sitioPuerto, sitio() }) {
+                    Image descargada = descargar(base + imagen);
+                    if (descargada != null) {
+                        return descargada;
+                    }
+                }
+                return null;
+            }
+            return imagen.startsWith("http") ? descargar(imagen) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Image descargar(String url) {
+        try {
+            HttpClient cliente = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
             HttpResponse<byte[]> respuesta = cliente.send(
-                HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(4)).GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
             if (respuesta.statusCode() != 200 || respuesta.body().length == 0) {
                 return null;
             }
-            byte[] bytes = respuesta.body();
+            return comoImagen(respuesta.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Convierte bytes en imagen del PDF; si el formato no es JPG/PNG/GIF se pasa a PNG con ImageIO. */
+    private static Image comoImagen(byte[] bytes) {
+        try {
+            return Image.getInstance(bytes);
+        } catch (Exception formatoNoSoportado) {
             try {
-                return Image.getInstance(bytes);
-            } catch (Exception formatoNoSoportado) {
-                // Ej: .webp o .jfif: se convierte a PNG con ImageIO si se puede leer
-                BufferedImage leida = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+                BufferedImage leida = ImageIO.read(new ByteArrayInputStream(bytes));
                 if (leida == null) {
                     return null;
                 }
                 ByteArrayOutputStream png = new ByteArrayOutputStream();
                 ImageIO.write(leida, "png", png);
                 return Image.getInstance(png.toByteArray());
+            } catch (Exception e) {
+                return null;
             }
-        } catch (Exception e) {
-            return null;
         }
     }
 
@@ -251,13 +399,13 @@ public class CarnetService {
             cb.restoreState();
             ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
                 new Phrase(DisenoPdf.MARCA + " · Carnet de " + nombre + " · página " + writer.getPageNumber(),
-                    DisenoPdf.fuente(8, Font.NORMAL, DisenoPdf.GRIS)),
+                    DisenoPdf.poppins(7.5f, Peso.REGULAR, DisenoPdf.GRIS)),
                 ancho / 2, 22, 0);
         }
     }
 
-    private byte[] crearPdf(Map<String, Object> mascota, List<Map<String, Object>> vacunas,
-                            List<Map<String, Object>> atenciones, byte[] qrPng, Image foto) {
+    private byte[] crearPdf(Map<String, Object> mascota, Tema tema, Image foto, List<Map<String, Object>> vacunas,
+                            List<Map<String, Object>> atenciones, byte[] qrPng) {
         try {
             ByteArrayOutputStream salida = new ByteArrayOutputStream();
             Document doc = new Document(PageSize.A5, 34, 34, 40, 46);
@@ -266,7 +414,9 @@ public class CarnetService {
             writer.setPageEvent(pie);
             doc.open();
 
-            portada(writer, doc, mascota, foto);
+            // El dibujo de la especie se carga una vez y se usa en portada y contraportada (el PDF lo guarda una sola vez)
+            Image dibujo = DisenoPdf.recurso("/carnet/especies/" + tema.dibujo + ".png");
+            portada(writer, doc, mascota, tema, dibujo, foto);
 
             writer.setPageEmpty(false);
             doc.newPage();
@@ -274,7 +424,7 @@ public class CarnetService {
             paginasDeDetalle(doc, mascota, vacunas, atenciones);
             doc.newPage();
             pie.activo = false;
-            contraportada(writer, doc, mascota, qrPng);
+            contraportada(writer, doc, tema, dibujo, qrPng);
 
             doc.close();
             return salida.toByteArray();
@@ -285,34 +435,59 @@ public class CarnetService {
         }
     }
 
-    /* ---------- Página 1: portada ---------- */
-
-    private void portada(PdfWriter writer, Document doc, Map<String, Object> mascota, Image foto) throws Exception {
+    /** Fondo de color, dibujo grande y suave de la especie, y logo arriba a la izquierda. */
+    private void fondoConDibujo(PdfWriter writer, Document doc, Tema tema, Image dibujo, float centroDibujoY)
+            throws Exception {
         float ancho = doc.getPageSize().getWidth();
         float alto = doc.getPageSize().getHeight();
-        float centro = ancho / 2;
-        PdfContentByte fondo = writer.getDirectContentUnder();
-        PdfContentByte cb = writer.getDirectContent();
+        PdfContentByte debajo = writer.getDirectContentUnder();
+        DisenoPdf.fondo(debajo, ancho, alto, tema.fondo);
 
-        DisenoPdf.fondo(fondo, ancho, alto, DisenoPdf.ROSA_CLARO);
-        DisenoPdf.tarjeta(fondo, 0, alto - 150, ancho, 150, 0, DisenoPdf.LILA_CLARO);
+        if (dibujo != null) {
+            dibujo.scaleToFit(380, 380);
+            dibujo.setAbsolutePosition(ancho / 2 - dibujo.getScaledWidth() / 2, centroDibujoY - dibujo.getScaledHeight() / 2);
+            DisenoPdf.imagenTransparente(debajo, dibujo, 0.55f);
+        }
 
         Image logo = DisenoPdf.logo();
         if (logo != null) {
-            logo.scaleToFit(130, 52);
-            logo.setAbsolutePosition(centro - logo.getScaledWidth() / 2, alto - 72);
-            cb.addImage(logo);
+            logo.scaleToFit(118, 46);
+            logo.setAbsolutePosition(26, alto - 22 - logo.getScaledHeight());
+            writer.getDirectContent().addImage(logo);
         }
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase("Carnet de Mascota", DisenoPdf.fuente(26, Font.BOLD, DisenoPdf.MORADO)), centro, alto - 112, 0);
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase(DisenoPdf.CLINICA + " · Rancagua", DisenoPdf.fuente(10, Font.NORMAL, DisenoPdf.GRIS)),
-            centro, alto - 130, 0);
+    }
 
-        // Foto en un círculo con borde blanco
-        float radio = 78;
-        float cy = alto - 245;
+    private static void texto(PdfContentByte cb, String texto, Font fuente, int alineacion, float x, float y) {
+        ColumnText.showTextAligned(cb, alineacion, new Phrase(texto, fuente), x, y, 0);
+    }
+
+    /* ---------- Página 1: portada ---------- */
+
+    private void portada(PdfWriter writer, Document doc, Map<String, Object> mascota, Tema tema, Image dibujo, Image foto)
+            throws Exception {
+        float ancho = doc.getPageSize().getWidth();
+        float alto = doc.getPageSize().getHeight();
+        float centro = ancho / 2;
+        PdfContentByte cb = writer.getDirectContent();
+
+        fondoConDibujo(writer, doc, tema, dibujo, 312);
+        texto(cb, "Carnet de Mascota", DisenoPdf.poppins(20, Peso.BOLD, DisenoPdf.TEXTO_OSCURO),
+            Element.ALIGN_CENTER, 288, alto - 46);
+        texto(cb, DisenoPdf.CLINICA + " · Rancagua", DisenoPdf.poppins(8.5f, Peso.REGULAR, DisenoPdf.GRIS),
+            Element.ALIGN_CENTER, 288, alto - 60);
+
+        // Tarjeta blanca con la foto en círculo
+        float tarjetaAncho = 236;
+        DisenoPdf.tarjetaConSombra(cb, centro - tarjetaAncho / 2, 262, tarjetaAncho, 220, 24);
+        float radio = 98;
+        float cy = 372;
+        cb.saveState();
+        cb.setColorFill(DisenoPdf.BLANCO);
+        cb.circle(centro, cy, radio);
+        cb.fill();
+        cb.restoreState();
         if (foto != null) {
+            // La foto cubre todo el círculo (se recorta lo que sobra)
             float escala = Math.max(2 * radio / foto.getWidth(), 2 * radio / foto.getHeight());
             float fw = foto.getWidth() * escala;
             float fh = foto.getHeight() * escala;
@@ -324,48 +499,25 @@ public class CarnetService {
             cb.newPath();
             cb.addImage(foto);
             cb.restoreState();
-        } else {
-            cb.saveState();
-            cb.setColorFill(DisenoPdf.LILA_CLARO);
-            cb.circle(centro, cy, radio);
-            cb.fill();
-            cb.restoreState();
-            ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-                new Phrase("Sin foto", DisenoPdf.fuente(11, Font.ITALIC, DisenoPdf.GRIS)), centro, cy - 4, 0);
         }
-        cb.saveState();
-        cb.setColorStroke(DisenoPdf.BLANCO);
-        cb.setLineWidth(5);
-        cb.circle(centro, cy, radio);
-        cb.stroke();
-        cb.setColorStroke(DisenoPdf.ROSA);
-        cb.setLineWidth(1.5f);
-        cb.circle(centro, cy, radio + 4);
-        cb.stroke();
-        cb.restoreState();
 
-        // Nombre
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase(valor(mascota, "nombre"), DisenoPdf.fuente(24, Font.BOLD, DisenoPdf.MORADO)),
-            centro, cy - radio - 34, 0);
-
-        // Tarjeta blanca con los datos principales
-        float tarjetaAlto = 120;
-        float tarjetaY = 52;
-        DisenoPdf.tarjeta(cb, 40, tarjetaY, ancho - 80, tarjetaAlto, 14, DisenoPdf.BLANCO);
+        // Tarjeta blanca con los datos
+        DisenoPdf.tarjetaConSombra(cb, 24, 37, ancho - 48, 172, 24);
+        String nombre = valor(mascota, "nombre");
+        texto(cb, nombre, DisenoPdf.ajustada(nombre, 21, Peso.BOLD, DisenoPdf.TEXTO_OSCURO, ancho - 90),
+            Element.ALIGN_CENTER, centro, 172);
         String[][] datos = {
             { "Especie", valor(mascota, "especie") },
             { "Sexo", valor(mascota, "sexo") },
             { "Dueña(o)", valor(mascota, "nombreDueno") },
             { "N° de ficha", numeroFicha(mascota.get("id")) },
         };
-        float y = tarjetaY + tarjetaAlto - 26;
+        float y = 142;
         for (String[] d : datos) {
-            ColumnText.showTextAligned(cb, Element.ALIGN_LEFT,
-                new Phrase(d[0], DisenoPdf.fuente(10, Font.BOLD, DisenoPdf.MORADO_MEDIO)), 58, y, 0);
-            ColumnText.showTextAligned(cb, Element.ALIGN_LEFT,
-                new Phrase(d[1], DisenoPdf.fuente(11, Font.NORMAL, Color.BLACK)), 150, y, 0);
-            y -= 25;
+            texto(cb, d[0], DisenoPdf.poppins(9.5f, Peso.MEDIUM, DisenoPdf.MORADO_MEDIO), Element.ALIGN_LEFT, 60, y);
+            texto(cb, d[1], DisenoPdf.ajustada(d[1], 10.5f, Peso.REGULAR, DisenoPdf.TEXTO_OSCURO, ancho - 152 - 40),
+                Element.ALIGN_LEFT, 152, y);
+            y -= 28;
         }
     }
 
@@ -374,9 +526,9 @@ public class CarnetService {
     private void paginasDeDetalle(Document doc, Map<String, Object> mascota,
                                   List<Map<String, Object>> vacunas, List<Map<String, Object>> atenciones)
             throws Exception {
-        Font titulo = DisenoPdf.fuente(15, Font.BOLD, DisenoPdf.MORADO);
-        Font normal = DisenoPdf.fuente(10, Font.NORMAL, Color.BLACK);
-        Font chica = DisenoPdf.fuente(9, Font.NORMAL, DisenoPdf.GRIS);
+        Font titulo = DisenoPdf.poppins(14, Peso.BOLD, DisenoPdf.MORADO);
+        Font normal = DisenoPdf.poppins(9, Peso.REGULAR, Color.BLACK);
+        Font chica = DisenoPdf.poppins(8, Peso.REGULAR, DisenoPdf.GRIS);
 
         doc.add(seccion("Datos de " + valor(mascota, "nombre"), titulo));
         PdfPTable datos = new PdfPTable(new float[] { 1.3f, 2.7f });
@@ -453,52 +605,38 @@ public class CarnetService {
         doc.add(emitido);
     }
 
-    /* ---------- Última página: contraportada ---------- */
+    /* ---------- Última página: contraportada con el QR ---------- */
 
-    private void contraportada(PdfWriter writer, Document doc, Map<String, Object> mascota, byte[] qrPng)
-            throws Exception {
+    private void contraportada(PdfWriter writer, Document doc, Tema tema, Image dibujo, byte[] qrPng) throws Exception {
         float ancho = doc.getPageSize().getWidth();
         float alto = doc.getPageSize().getHeight();
         float centro = ancho / 2;
         PdfContentByte cb = writer.getDirectContent();
 
-        DisenoPdf.fondo(writer.getDirectContentUnder(), ancho, alto, DisenoPdf.LILA_CLARO);
-
-        Image logo = DisenoPdf.logo();
-        float y = alto - 60;
-        if (logo != null) {
-            logo.scaleToFit(220, 90);
-            logo.setAbsolutePosition(centro - logo.getScaledWidth() / 2, alto - 40 - logo.getScaledHeight());
-            cb.addImage(logo);
-            y = alto - 60 - logo.getScaledHeight();
-        }
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase(DisenoPdf.CLINICA, DisenoPdf.fuente(18, Font.BOLD, DisenoPdf.MORADO)), centro, y, 0);
-        String[] lineas = { DisenoPdf.DIRECCION, "Teléfono: " + DisenoPdf.TELEFONO, DisenoPdf.CORREO, DisenoPdf.HORARIO };
-        y -= 22;
-        for (String linea : lineas) {
-            ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-                new Phrase(linea, DisenoPdf.fuente(10, Font.NORMAL, DisenoPdf.GRIS)), centro, y, 0);
-            y -= 15;
-        }
+        fondoConDibujo(writer, doc, tema, dibujo, 300);
+        Font tituloFuente = DisenoPdf.poppins(18, Peso.BOLD, DisenoPdf.TEXTO_OSCURO);
+        texto(cb, "Veterinaria San", tituloFuente, Element.ALIGN_CENTER, 288, alto - 42);
+        texto(cb, "Marcos", tituloFuente, Element.ALIGN_CENTER, 288, alto - 63);
 
         // QR sobre una tarjeta blanca
-        float lado = 170;
-        float qrY = 95;
-        DisenoPdf.tarjeta(cb, centro - lado / 2 - 14, qrY - 14, lado + 28, lado + 28, 16, DisenoPdf.BLANCO);
+        float lado = 222;
+        DisenoPdf.tarjetaConSombra(cb, centro - lado / 2, 203, lado, lado, 24);
         Image qr = Image.getInstance(qrPng);
-        qr.scaleAbsolute(lado, lado);
-        qr.setAbsolutePosition(centro - lado / 2, qrY);
+        qr.scaleAbsolute(190, 190);
+        qr.setAbsolutePosition(centro - 95, 219);
         cb.addImage(qr);
 
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase("Escanea para ver la ficha de " + valor(mascota, "nombre"),
-                DisenoPdf.fuente(10, Font.BOLD, DisenoPdf.MORADO)), centro, qrY - 32, 0);
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase(urlQr(mascota), DisenoPdf.fuente(8, Font.NORMAL, DisenoPdf.GRIS)), centro, qrY - 46, 0);
-        ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
-            new Phrase("Cuidamos la salud y el bienestar de tu mascota con cariño",
-                DisenoPdf.fuente(9, Font.ITALIC, DisenoPdf.ROSA)), centro, 28, 0);
+        texto(cb, "Escanea para calificar", DisenoPdf.poppins(11.5f, Peso.BOLD, DisenoPdf.TEXTO_OSCURO),
+            Element.ALIGN_CENTER, centro, 184);
+        texto(cb, "Cuéntanos cómo te atendimos, de 1 a 5 estrellas",
+            DisenoPdf.poppins(8.5f, Peso.REGULAR, DisenoPdf.GRIS), Element.ALIGN_CENTER, centro, 170);
+
+        String[] lineas = { DisenoPdf.DIRECCION, "Teléfono: " + DisenoPdf.TELEFONO, DisenoPdf.CORREO, DisenoPdf.HORARIO };
+        float y = 92;
+        for (String linea : lineas) {
+            texto(cb, linea, DisenoPdf.poppins(9.5f, Peso.REGULAR, DisenoPdf.GRIS), Element.ALIGN_CENTER, centro, y);
+            y -= 15;
+        }
     }
 
     /* ---------- Ayudas de formato ---------- */
@@ -515,7 +653,7 @@ public class CarnetService {
         tabla.setWidthPercentage(100);
         tabla.setHeaderRows(1);
         for (String h : columnas) {
-            PdfPCell c = new PdfPCell(new Phrase(h, DisenoPdf.fuente(9, Font.BOLD, DisenoPdf.BLANCO)));
+            PdfPCell c = new PdfPCell(new Phrase(h, DisenoPdf.poppins(8.5f, Peso.BOLD, DisenoPdf.BLANCO)));
             c.setBackgroundColor(DisenoPdf.MORADO_MEDIO);
             c.setBorderColor(DisenoPdf.MORADO_MEDIO);
             c.setPadding(5);
@@ -525,8 +663,8 @@ public class CarnetService {
     }
 
     private static void filaDato(PdfPTable t, String etiqueta, String valor) {
-        PdfPCell a = new PdfPCell(new Phrase(etiqueta, DisenoPdf.fuente(10, Font.BOLD, DisenoPdf.MORADO_MEDIO)));
-        PdfPCell b = new PdfPCell(new Phrase(valor, DisenoPdf.fuente(10, Font.NORMAL, Color.BLACK)));
+        PdfPCell a = new PdfPCell(new Phrase(etiqueta, DisenoPdf.poppins(9, Peso.MEDIUM, DisenoPdf.MORADO_MEDIO)));
+        PdfPCell b = new PdfPCell(new Phrase(valor, DisenoPdf.poppins(9.5f, Peso.REGULAR, Color.BLACK)));
         for (PdfPCell c : new PdfPCell[] { a, b }) {
             c.setBorder(Rectangle.BOTTOM);
             c.setBorderColor(DisenoPdf.LILA_CLARO);
@@ -539,6 +677,7 @@ public class CarnetService {
 
     private static PdfPCell celda(String texto, Font f) {
         PdfPCell c = new PdfPCell(new Phrase(texto, f));
+        c.setLeading(0, 1.3f); // Interlineado cómodo cuando el texto ocupa dos líneas
         c.setPadding(4);
         c.setBorderColor(DisenoPdf.LILA_CLARO);
         return c;
@@ -588,7 +727,7 @@ public class CarnetService {
     /** "Ñuño Pérez" -> "nuno-perez" (nombre de archivo sin tildes ni espacios). */
     static String slug(String texto) {
         String sinTildes = Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        String limpio = sinTildes.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
+        String limpio = sinTildes.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
         return limpio.isEmpty() ? "mascota" : limpio;
     }
 }

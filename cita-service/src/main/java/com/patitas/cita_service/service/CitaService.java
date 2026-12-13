@@ -544,6 +544,8 @@ public List<String> obtenerHorariosOcupados(
          * El formulario puede permitir solicitar
          * un profesional por confirmar.
          */
+        validarHorarioClinica(cita);
+
         if (cita.getVeterinarioId() == null) {
 
             cita.setProfesionalPorConfirmar(true);
@@ -660,6 +662,38 @@ public List<String> obtenerHorariosOcupados(
      * Comprueba que el veterinario atienda
      * en el dia y horario solicitados.
      */
+    
+    /**
+     * Horario general de la clinica Patitas Felices.
+     */
+    private void validarHorarioClinica(Cita cita) {
+
+        int dia = cita.getFecha().getDayOfWeek().getValue();
+
+        if (dia > 5) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "La clinica atiende solamente de lunes a viernes"
+            );
+        }
+
+        int inicio = cita.getHora().toSecondOfDay();
+
+        int fin = inicio + cita.getDuracionMinutos() * 60;
+
+        if (inicio < 9 * 3600
+                || inicio >= 19 * 3600
+                || fin > 19 * 3600
+                || fin <= inicio) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "La cita debe realizarse completamente entre las 09:00 y las 19:00"
+            );
+        }
+    }
+
     private void validarHorarioVeterinario(
             Cita cita,
             VeterinarioDatos veterinario) {

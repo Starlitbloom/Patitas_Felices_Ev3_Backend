@@ -107,12 +107,14 @@ public class ReporteService {
         Optional<List<Map<String, Object>>> solicitudes = mascotaClient.listarSolicitudes(authHeader);
         Optional<List<Map<String, Object>>> citas = citaClient.listarCitas(authHeader);
         Optional<Map<String, Object>> contacto = contactoClient.estadisticas(authHeader);
+        Optional<Map<String, Object>> satisfaccion = contactoClient.satisfaccion(authHeader);
         Optional<Map<String, Object>> notificaciones = notificacionClient.estadisticas(authHeader);
 
         reporte.put("usuarios", usuarios.map(this::seccionUsuarios).orElse(null));
         reporte.put("mascotas", mascotas.map(m -> seccionMascotas(m, solicitudes.orElse(null))).orElse(null));
         reporte.put("citas", citas.map(this::seccionCitas).orElse(null));
         reporte.put("contacto", contacto.orElse(null));
+        reporte.put("satisfaccion", satisfaccion.orElse(null));
         reporte.put("notificaciones", notificaciones.orElse(null));
 
         if (usuarios.isEmpty()) caidos.add(authClient.nombreServicio());

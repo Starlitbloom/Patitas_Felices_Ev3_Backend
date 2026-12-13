@@ -32,7 +32,7 @@ import lombok.RequiredArgsConstructor;
  * Reporte general en PDF (botón "Exportar PDF" de la página Reportes, solo ADMIN).
  *
  * Usa los mismos datos que la página Reportes (ReporteService) y los ordena en un A4:
- * indicadores principales, usuarios, mascotas, citas, mensajes y notificaciones.
+ * indicadores principales, usuarios, mascotas, citas, mensajes, satisfacción y notificaciones.
  * Cada tabla de conteo lleva una barra para que se lea como un gráfico.
  * Si un microservicio no respondió, su sección dice "sin datos" en vez de caerse.
  */
@@ -137,6 +137,30 @@ public class ReportePdfService {
             doc.add(titulo("Mensajes de contacto"));
             Map<String, Object> contacto = mapa(reporte.get("contacto"));
             doc.add(contacto == null ? sinDatos("contacto-service") : tablaDeMapa(contacto));
+
+            doc.add(titulo("Satisfacción de clientes"));
+            Map<String, Object> satisfaccion = mapa(reporte.get("satisfaccion"));
+            if (satisfaccion == null) {
+                doc.add(sinDatos("contacto-service"));
+            } else if (largo(satisfaccion.get("total")) == 0) {
+                doc.add(new Paragraph("Todavía no hay encuestas respondidas.", DisenoPdf.fuente(9, Font.ITALIC, DisenoPdf.GRIS)));
+            } else {
+                doc.add(tablaClaveValor(
+                    "Promedio general (de 5 estrellas)", satisfaccion.get("promedioGeneral"),
+                    "Encuestas respondidas", satisfaccion.get("total")));
+                doc.add(subtitulo("Promedio por pregunta"));
+                doc.add(tablaPromedios(lista(satisfaccion.get("porPregunta")), "pregunta", "Pregunta", false));
+                List<Map<String, Object>> porVeterinario = lista(satisfaccion.get("porVeterinario"));
+                if (!porVeterinario.isEmpty()) {
+                    doc.add(subtitulo("Promedio por veterinario"));
+                    doc.add(tablaPromedios(porVeterinario, "nombre", "Veterinario", true));
+                }
+                List<Map<String, Object>> porServicio = lista(satisfaccion.get("porServicio"));
+                if (!porServicio.isEmpty()) {
+                    doc.add(subtitulo("Promedio por servicio"));
+                    doc.add(tablaPromedios(porServicio, "nombre", "Servicio", true));
+                }
+            }
 
             doc.add(titulo("Notificaciones"));
             Map<String, Object> notificaciones = mapa(reporte.get("notificaciones"));
@@ -281,6 +305,34 @@ public class ReportePdfService {
         return t;
     }
 
+    /** Tabla nombre / promedio (★ de 5) / barra; con "cantidad" de encuestas si se pide. */
+    PdfPTable tablaPromedios(List<Map<String, Object>> filas, String clave, String encabezado, boolean conCantidad) {
+        String[] titulos = conCantidad
+            ? new String[] { encabezado, "Encuestas", "Promedio", "" }
+            : new String[] { encabezado, "Promedio", "" };
+        PdfPTable t = new PdfPTable(conCantidad ? new float[] { 2.2f, 0.8f, 0.8f, 2.4f } : new float[] { 2.6f, 0.8f, 2.8f });
+        t.setWidthPercentage(100);
+        t.setHeaderRows(1);
+        for (String h : titulos) {
+            PdfPCell c = new PdfPCell(new Phrase(h, DisenoPdf.fuente(9, Font.BOLD, DisenoPdf.BLANCO)));
+            c.setBackgroundColor(DisenoPdf.MORADO_MEDIO);
+            c.setBorderColor(DisenoPdf.MORADO_MEDIO);
+            c.setPadding(4);
+            t.addCell(c);
+        }
+        for (Map<String, Object> f : filas) {
+            double promedio = decimal(f.get("promedio"));
+            t.addCell(celdaTexto(texto(f.get(clave), "—"), DisenoPdf.fuente(9, Font.NORMAL, Color.BLACK)));
+            if (conCantidad) {
+                t.addCell(celdaTexto(numero(f.get("cantidad")), DisenoPdf.fuente(9, Font.NORMAL, Color.BLACK)));
+            }
+            t.addCell(celdaTexto(String.format(java.util.Locale.US, "%.1f", promedio),
+                DisenoPdf.fuente(9, Font.BOLD, DisenoPdf.MORADO)));
+            t.addCell(barra((float) (promedio / 5)));
+        }
+        return t;
+    }
+
     /** Celda con una barra rosada del porcentaje indicado (0 a 1). */
     private static PdfPCell barra(float proporcion) {
         float lleno = Math.max(0.02f, Math.min(1f, proporcion));
@@ -334,6 +386,14 @@ public class ReportePdfService {
     private static long largo(Object valor) {
         try {
             return Long.parseLong(String.valueOf(valor));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static double decimal(Object valor) {
+        try {
+            return Double.parseDouble(String.valueOf(valor));
         } catch (NumberFormatException e) {
             return 0;
         }

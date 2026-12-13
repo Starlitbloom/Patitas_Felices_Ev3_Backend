@@ -81,6 +81,7 @@ public class NotificacionClient {
             aviso.put("mensaje", mensaje.length() > 300 ? mensaje.substring(0, 297) + "..." : mensaje);
             aviso.put("tipo", "CITA");
             aviso.put("enlace", "/mis-citas");
+            aviso.put("copiaPorCorreo", false); // El correo más completo se envía abajo
             if (enviar("/notificaciones", aviso, authHeader)) {
                 enviados++;
             }

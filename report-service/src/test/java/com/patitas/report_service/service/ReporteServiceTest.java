@@ -216,6 +216,15 @@ class ReporteServiceTest {
     }
 
     @Test
+    void reporteCompleto_incluyeLaSatisfaccionDeLasEncuestas() {
+        when(contactoClient.satisfaccion(TOKEN)).thenReturn(Optional.of(Map.of("total", 4, "promedioGeneral", 4.5)));
+
+        Map<String, Object> reporte = reporteService.reporteCompleto(TOKEN, "ma.calfileo@duoc.cl");
+
+        assertEquals(Map.of("total", 4, "promedioGeneral", 4.5), reporte.get("satisfaccion"));
+    }
+
+    @Test
     void reporteParaPdf_quedaEnElHistorialComoPdf() {
         when(authClient.listarUsuarios(TOKEN)).thenReturn(Optional.of(usuarios()));
 

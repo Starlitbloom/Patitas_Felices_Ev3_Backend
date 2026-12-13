@@ -49,6 +49,7 @@ public class SecurityConfig {
                     "/swagger-ui.html"
                 ).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/mensajes").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/encuestas").permitAll() // Encuesta de satisfacción (QR del carnet)
                 .anyRequest().authenticated()
             )
             .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

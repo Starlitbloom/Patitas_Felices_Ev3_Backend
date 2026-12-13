@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Reportes de errores de Java ###
+hs_err_pid*.log
+replay_pid*.log

@@ -1,6 +1,7 @@
 package com.patitas.report_service.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,12 +23,13 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.patitas.report_service.webclient.HistorialClient;
 import com.patitas.report_service.webclient.MascotaClient;
 
 /**
- * Pruebas del carnet en PDF con QR (mascota-service e historial-service simulados).
+ * Pruebas del carnet en PDF con QR a la encuesta (mascota-service e historial-service simulados).
  */
 @ExtendWith(MockitoExtension.class)
 class CarnetServiceTest {
@@ -113,8 +115,24 @@ class CarnetServiceTest {
     }
 
     @Test
-    void urlQr_llevaALaFichaDeLaMascotaEnElSitio() {
-        assertEquals("http://localhost:5173/mascotas/1", carnetService.urlQr(luna()));
+    void urlEncuesta_llevaALaEncuestaConLaMascota() {
+        ReflectionTestUtils.setField(carnetService, "sitioUrl", "http://192.168.1.50:5173/");
+        assertEquals("http://192.168.1.50:5173/calificar?mascota=1", carnetService.urlEncuesta(luna()));
+    }
+
+    @Test
+    void sitio_auto_usaElPuertoDelFrontend() {
+        ReflectionTestUtils.setField(carnetService, "sitioUrl", "auto");
+        assertTrue(carnetService.sitio().startsWith("http://"));
+        assertTrue(carnetService.sitio().endsWith(":5173"));
+    }
+
+    @Test
+    void tema_segunLaEspecie() {
+        assertEquals(CarnetService.Tema.GATO, CarnetService.Tema.de("Gato"));
+        assertEquals(CarnetService.Tema.PERRO, CarnetService.Tema.de("Perro"));
+        assertEquals(CarnetService.Tema.OTRO, CarnetService.Tema.de("Conejo"));
+        assertEquals(CarnetService.Tema.OTRO, CarnetService.Tema.de(null));
     }
 
     @Test
@@ -127,7 +145,13 @@ class CarnetServiceTest {
     @Test
     void cargarFoto_sinImagenOInvalida_devuelveNull() {
         assertNull(carnetService.cargarFoto(""));
+        assertNull(carnetService.cargarFoto(null));
         assertNull(carnetService.cargarFoto("data:image/png;base64,esto-no-es-una-imagen"));
+    }
+
+    @Test
+    void cargarFoto_fotoDeEjemplo_usaLaCopiaDeResources() {
+        assertNotNull(carnetService.cargarFoto("/img/gataeuropea.jpg"));
     }
 
     @Test

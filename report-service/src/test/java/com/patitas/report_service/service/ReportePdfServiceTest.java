@@ -62,6 +62,14 @@ class ReportePdfServiceTest {
         reporte.put("citas", citas);
         reporte.put("contacto", Map.of("total", 4, "pendiente", 1, "respondido", 3));
         reporte.put("notificaciones", Map.of("total", 30, "noLeidas", 7));
+        Map<String, Object> satisfaccion = new LinkedHashMap<>();
+        satisfaccion.put("total", 3);
+        satisfaccion.put("promedioGeneral", 4.3);
+        satisfaccion.put("porPregunta", List.of(
+            Map.of("clave", "atencionVeterinario", "pregunta", "Atención del veterinario/a", "promedio", 4.7)));
+        satisfaccion.put("porVeterinario", List.of(Map.of("nombre", "Dra. Paula Vidal", "cantidad", 2, "promedio", 4.5)));
+        satisfaccion.put("porServicio", List.of());
+        reporte.put("satisfaccion", satisfaccion);
         reporte.put("serviciosNoDisponibles", List.of());
         reporte.put("generadoPor", ADMIN);
         reporte.put("generadoEn", "2026-12-13T10:30:00");
@@ -89,6 +97,7 @@ class ReportePdfServiceTest {
         reporte.put("citas", null);
         reporte.put("contacto", null);
         reporte.put("notificaciones", null);
+        reporte.put("satisfaccion", null);
         reporte.put("serviciosNoDisponibles", List.of("auth-service", "cita-service"));
         when(reporteService.reporteParaPdf(TOKEN, ADMIN)).thenReturn(reporte);
 

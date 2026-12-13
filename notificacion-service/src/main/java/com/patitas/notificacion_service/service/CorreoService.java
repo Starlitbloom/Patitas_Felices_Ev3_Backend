@@ -32,13 +32,16 @@ public class CorreoService {
     private final ObjectProvider<JavaMailSender> mailSender;
     private final boolean habilitado;
     private final String remitente;
+    private final String sitioUrl;
 
     public CorreoService(ObjectProvider<JavaMailSender> mailSender,
                          @Value("${correo.habilitado:false}") boolean habilitado,
-                         @Value("${correo.remitente:Patitas Felices <no-responder@patitasfelices.cl>}") String remitente) {
+                         @Value("${correo.remitente:Patitas Felices <no-responder@patitasfelices.cl>}") String remitente,
+                         @Value("${correo.sitio-url:http://localhost:5173}") String sitioUrl) {
         this.mailSender = mailSender;
         this.habilitado = habilitado;
         this.remitente = remitente;
+        this.sitioUrl = sitioUrl == null ? "" : sitioUrl.replaceAll("/+$", "");
     }
 
     /** true si los correos se envían de verdad; false si solo se simulan en consola. */
@@ -53,6 +56,14 @@ public class CorreoService {
      * @throws NegocioException si el destinatario, el asunto o el mensaje no son válidos.
      */
     public boolean enviar(String para, String asunto, String titulo, String mensaje) {
+        return enviar(para, asunto, titulo, mensaje, null);
+    }
+
+    /**
+     * Igual que el anterior, con un botón "Ver en Patitas Felices" que lleva a una ruta del sitio
+     * (por ejemplo "/mis-citas"). Si enlace es null o no empieza con "/", el correo va sin botón.
+     */
+    public boolean enviar(String para, String asunto, String titulo, String mensaje, String enlace) {
         String destino = texto(para).toLowerCase();
         if (!destino.matches(PATRON_CORREO) || destino.length() > 100) {
             throw new NegocioException("para", "El correo del destinatario no es válido.");
@@ -79,7 +90,7 @@ public class CorreoService {
             helper.setFrom(remitente);
             helper.setTo(destino);
             helper.setSubject(asuntoLimpio);
-            helper.setText(plantilla(tituloLimpio, cuerpo), true);
+            helper.setText(plantilla(tituloLimpio, cuerpo, enlace), true);
             sender.send(correo);
             log.info("Correo enviado a {} ({})", destino, asuntoLimpio);
             return true;
@@ -91,7 +102,18 @@ public class CorreoService {
 
     /** Plantilla HTML simple con los colores de la clínica. El texto se escapa para evitar HTML inyectado. */
     String plantilla(String titulo, String mensaje) {
+        return plantilla(titulo, mensaje, null);
+    }
+
+    String plantilla(String titulo, String mensaje, String enlace) {
         String parrafos = HtmlUtils.htmlEscape(mensaje).replace("\n", "<br>");
+        String boton = "";
+        if (enlace != null && enlace.startsWith("/")) {
+            boton = """
+                  <p style="margin:22px 0 4px">
+                    <a href="%s" style="background:#6c4ca0;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:999px;font-weight:bold;display:inline-block">Ver en Patitas Felices</a>
+                  </p>""".formatted(HtmlUtils.htmlEscape(sitioUrl + enlace));
+        }
         return """
             <div style="font-family:Arial,sans-serif;background:#faf7ff;padding:24px">
               <div style="max-width:560px;margin:auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #eee">
@@ -101,14 +123,14 @@ public class CorreoService {
                 </div>
                 <div style="padding:24px;color:#333;font-size:15px;line-height:1.5">
                   <h2 style="margin-top:0;font-size:18px;color:#3d2a5c">%s</h2>
-                  <p>%s</p>
+                  <p>%s</p>%s
                 </div>
                 <div style="padding:14px 24px;background:#f4f1fa;font-size:12px;color:#777">
                   Este es un mensaje automático, por favor no respondas a este correo.
                 </div>
               </div>
             </div>
-            """.formatted(HtmlUtils.htmlEscape(titulo), parrafos);
+            """.formatted(HtmlUtils.htmlEscape(titulo), parrafos, boton);
     }
 
     private static String texto(String valor) {

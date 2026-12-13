@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +30,7 @@ import com.patitas.notificacion_service.repository.NotificacionRepository;
 class NotificacionServiceTest {
 
     @Mock private NotificacionRepository notificacionRepository;
+    @Mock private CorreoService correoService;
 
     @InjectMocks private NotificacionService notificacionService;
 
@@ -57,6 +60,37 @@ class NotificacionServiceTest {
         assertFalse(n.getLeida());
         assertEquals("camila.rojas@gmail.com", n.getCorreoDestinatario()); // Se guarda en minúsculas
         assertEquals("jo.medina@duoc.cl", n.getCreadaPor());
+    }
+
+    @Test
+    void crearAviso_tambienLlegaPorCorreo() {
+        when(notificacionRepository.save(any(Notificacion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        notificacionService.crear(datos("camila.rojas@gmail.com"), "jo.medina@duoc.cl", true);
+
+        verify(correoService).enviar(eq("camila.rojas@gmail.com"), anyString(), anyString(), anyString(), eq("/mis-citas"));
+    }
+
+    @Test
+    void crearAviso_conCopiaPorCorreoFalse_noEnviaCorreo() {
+        when(notificacionRepository.save(any(Notificacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        Notificacion datos = datos("camila.rojas@gmail.com");
+        datos.setCopiaPorCorreo(false);
+
+        notificacionService.crear(datos, "jo.medina@duoc.cl", true);
+
+        verify(correoService, never()).enviar(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void crearAviso_siElCorreoFalla_igualQuedaLaNotificacion() {
+        when(notificacionRepository.save(any(Notificacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(correoService.enviar(anyString(), anyString(), anyString(), anyString(), any()))
+            .thenThrow(new NegocioException("para", "El correo del destinatario no es válido."));
+
+        Notificacion n = notificacionService.crear(datos("camila.rojas@gmail.com"), "jo.medina@duoc.cl", true);
+
+        assertEquals("camila.rojas@gmail.com", n.getCorreoDestinatario());
     }
 
     @Test
