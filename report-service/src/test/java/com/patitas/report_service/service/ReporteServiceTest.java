@@ -215,6 +215,28 @@ class ReporteServiceTest {
         assertTrue(guardado.getServiciosNoDisponibles().contains("mascota-service"));
     }
 
+    @Test
+    void reporteParaPdf_quedaEnElHistorialComoPdf() {
+        when(authClient.listarUsuarios(TOKEN)).thenReturn(Optional.of(usuarios()));
+
+        reporteService.reporteParaPdf(TOKEN, "ma.calfileo@duoc.cl");
+
+        ArgumentCaptor<ReporteGenerado> captor = ArgumentCaptor.forClass(ReporteGenerado.class);
+        verify(reporteRepository).save(captor.capture());
+        assertEquals(TipoReporte.PDF, captor.getValue().getTipo());
+    }
+
+    @Test
+    void reporteCompleto_siElHistorialFalla_igualEntregaElReporte() {
+        when(authClient.listarUsuarios(TOKEN)).thenReturn(Optional.of(usuarios()));
+        when(reporteRepository.save(any(ReporteGenerado.class)))
+            .thenThrow(new RuntimeException("Data truncated for column 'tipo'"));
+
+        Map<String, Object> reporte = reporteService.reporteCompleto(TOKEN, "ma.calfileo@duoc.cl");
+
+        assertEquals("ma.calfileo@duoc.cl", reporte.get("generadoPor"));
+    }
+
     /* ---------- Exportar ---------- */
 
     @Test

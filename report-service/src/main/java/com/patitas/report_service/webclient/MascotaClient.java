@@ -25,6 +25,11 @@ public class MascotaClient extends ClienteBase {
         return getLista("/mascotas", authHeader);
     }
 
+    /** GET /mascotas/{id}: una mascota (mascota-service revisa que el cliente sea el dueño). */
+    public Optional<Map<String, Object>> obtenerMascota(Long id, String authHeader) {
+        return getMapa("/mascotas/" + id, authHeader);
+    }
+
     /** GET /solicitudes: cada solicitud trae su estado (PENDIENTE, APROBADA, RECHAZADA). */
     public Optional<List<Map<String, Object>>> listarSolicitudes(String authHeader) {
         return getLista("/solicitudes", authHeader);

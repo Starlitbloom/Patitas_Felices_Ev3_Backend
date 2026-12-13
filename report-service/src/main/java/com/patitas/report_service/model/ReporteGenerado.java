@@ -32,7 +32,8 @@ public class ReporteGenerado {
     private Long id;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    // varchar (no ENUM de MySQL) para que agregar un tipo nuevo no rompa la tabla
+    @Column(nullable = false, length = 20, columnDefinition = "varchar(20)")
     private TipoReporte tipo;
 
     @Column(nullable = false, length = 100)

@@ -24,6 +24,7 @@ import com.patitas.report_service.webclient.MascotaClient;
 import com.patitas.report_service.webclient.NotificacionClient;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Arma el dashboard y los reportes consultando a los demás microservicios.
@@ -37,6 +38,7 @@ import lombok.RequiredArgsConstructor;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ReporteService {
 
     private final AuthClient authClient;
@@ -88,6 +90,15 @@ public class ReporteService {
     ========================================================= */
 
     public Map<String, Object> reporteCompleto(String authHeader, String correoAdmin) {
+        return armarReporte(authHeader, correoAdmin, TipoReporte.COMPLETO);
+    }
+
+    /** Mismos datos del reporte completo, para el PDF (queda registrado como PDF en el historial). */
+    public Map<String, Object> reporteParaPdf(String authHeader, String correoAdmin) {
+        return armarReporte(authHeader, correoAdmin, TipoReporte.PDF);
+    }
+
+    private Map<String, Object> armarReporte(String authHeader, String correoAdmin, TipoReporte tipo) {
         List<String> caidos = new ArrayList<>();
         Map<String, Object> reporte = new LinkedHashMap<>();
 
@@ -114,7 +125,7 @@ public class ReporteService {
         reporte.put("generadoPor", correoAdmin);
         reporte.put("generadoEn", LocalDateTime.now().toString());
 
-        registrar(TipoReporte.COMPLETO, correoAdmin,
+        registrar(tipo, correoAdmin,
             resumen(usuarios.map(List::size), mascotas.map(List::size), citas.map(List::size)), caidos);
         return reporte;
     }
@@ -298,7 +309,12 @@ public class ReporteService {
         r.setGeneradoPor(correoAdmin);
         r.setResumen(resumen);
         r.setServiciosNoDisponibles(String.join(", ", caidos));
-        reporteRepository.save(r);
+        try {
+            reporteRepository.save(r);
+        } catch (RuntimeException e) {
+            // El historial es secundario: si no se puede guardar, el reporte igual se entrega
+            log.warn("No se pudo guardar el reporte {} en el historial: {}", tipo, e.getMessage());
+        }
     }
 
     private String resumen(Optional<Integer> usuarios, Optional<Integer> mascotas, Optional<Integer> citas) {

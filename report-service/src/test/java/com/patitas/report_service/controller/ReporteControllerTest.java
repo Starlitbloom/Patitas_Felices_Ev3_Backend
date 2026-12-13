@@ -5,6 +5,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -17,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -26,6 +29,7 @@ import com.patitas.report_service.config.JwtUtil;
 import com.patitas.report_service.model.ReporteGenerado;
 import com.patitas.report_service.model.TipoReporte;
 import com.patitas.report_service.service.NegocioException;
+import com.patitas.report_service.service.ReportePdfService;
 import com.patitas.report_service.service.ReporteService;
 
 @WebMvcTest(controllers = ReporteController.class, excludeAutoConfiguration = {
@@ -39,6 +43,7 @@ class ReporteControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private ReporteService reporteService;
+    @MockitoBean private ReportePdfService reportePdfService;
     @MockitoBean private JwtUtil jwtUtil;
 
     private UsernamePasswordAuthenticationToken sesion(String correo, String rol) {
@@ -131,5 +136,20 @@ class ReporteControllerTest {
 
         mockMvc.perform(delete("/api/v1/reportes/historial/5").principal(sesion("ma.calfileo@duoc.cl", "ADMIN")))
             .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void exportarPdf_admin_descargaElPdf() throws Exception {
+        byte[] pdf = "%PDF-1.4 prueba".getBytes();
+        when(reportePdfService.generar(TOKEN, "ma.calfileo@duoc.cl"))
+            .thenReturn(new ReportePdfService.ReportePdf("reporte-patitas-felices-2026-12-13.pdf", pdf));
+
+        mockMvc.perform(get("/api/v1/reportes/exportar/pdf").principal(sesion("ma.calfileo@duoc.cl", "ADMIN"))
+                .header("Authorization", TOKEN))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+            .andExpect(header().string("Content-Disposition",
+                "attachment; filename=\"reporte-patitas-felices-2026-12-13.pdf\""))
+            .andExpect(content().bytes(pdf));
     }
 }

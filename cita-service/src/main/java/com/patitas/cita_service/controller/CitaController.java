@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,7 +24,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import com.patitas.cita_service.model.Cita;
 import com.patitas.cita_service.service.CitaService;
+import com.patitas.cita_service.webclient.NotificacionClient;
 
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 import jakarta.validation.Valid;
@@ -66,6 +69,11 @@ public class CitaController {
      * Lombok genera el constructor para inyectarlo.
      */
     private final CitaService citaService;
+
+    /**
+     * Avisa al cliente (campanita + correo) cuando su cita se confirma.
+     */
+    private final NotificacionClient notificacionClient;
     /**
  * Consulta los horarios ocupados de un veterinario
  * en una fecha determinada.
@@ -312,12 +320,19 @@ public ResponseEntity<List<String>> obtenerHorariosOcupados(
     @PatchMapping("/{id}/estado")
     public ResponseEntity<Cita> cambiarEstado(
             @PathVariable Long id,
-            @Valid @RequestBody EstadoRequest solicitud) {
+            @Valid @RequestBody EstadoRequest solicitud,
+            @Parameter(hidden = true)
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
 
         Cita cita = citaService.cambiarEstado(
                 id,
                 solicitud.estado()
         );
+
+        // Al confirmar, el cliente recibe el aviso en la campanita y un correo.
+        if ("Confirmada".equals(cita.getEstado())) {
+            notificacionClient.avisarCitaConfirmada(cita, authHeader);
+        }
 
         return ResponseEntity.ok(cita);
     }

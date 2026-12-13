@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -144,5 +145,22 @@ class MensajeServiceTest {
 
         NegocioException e = assertThrows(NegocioException.class, () -> mensajeService.obtenerPorId(99L));
         assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+    }
+
+    @Test
+    void responder_enviaLaRespuestaPorCorreoAunqueNoTengaCuenta() {
+        MensajeContacto m = datosValidos();
+        m.setId(4L);
+        m.setEstado(EstadoMensaje.PENDIENTE); // sin correoUsuario: escribió sin iniciar sesión
+        when(mensajeRepository.findById(4L)).thenReturn(Optional.of(m));
+        when(mensajeRepository.save(any(MensajeContacto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mensajeService.responder(4L, "Sí, atendemos conejos los sábados.", "jo.medina@duoc.cl", "Bearer token");
+
+        // No tiene cuenta: no hay aviso en la campanita, pero sí le llega el correo con la respuesta
+        verify(notificacionClient, never()).crearNotificacion(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(notificacionClient).enviarCorreo(eq("camila.rojas@gmail.com"),
+            eq("Respuesta a tu consulta: Información sobre citas"), anyString(),
+            contains("Sí, atendemos conejos los sábados."), eq("Bearer token"));
     }
 }

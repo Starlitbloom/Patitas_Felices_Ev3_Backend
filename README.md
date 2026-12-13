@@ -301,6 +301,8 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | POST | `/api/v1/auth/login` | Público | Iniciar sesión |
 | POST | `/api/v1/auth/registro` | Público | Registrar una cuenta (rol CLIENTE) |
 | POST | `/api/v1/auth/refresh` | Público | Renovar el token de acceso |
+| POST | `/api/v1/auth/recuperar` | Público | Enviar código de 6 dígitos al correo (vence en 10 min) |
+| POST | `/api/v1/auth/restablecer` | Público | Crear contraseña nueva con el código (máx. 5 intentos) |
 | GET | `/api/v1/auth/me` | Sesión | Usuario de la sesión actual |
 | GET | `/api/v1/roles` | Público | Listar roles |
 | GET | `/api/v1/usuarios` | A | Listar usuarios |
@@ -433,6 +435,11 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | DELETE | `/api/v1/notificaciones/{id}` | Sesión | Eliminar notificación |
 | GET | `/api/v1/notificaciones` | A | Listar todas |
 | GET | `/api/v1/notificaciones/estadisticas` | A | Estadísticas |
+| POST | `/api/v1/notificaciones/correo` | A, R, Sistema | Enviar un correo (lo usan auth, cita y contacto) |
+| GET | `/api/v1/notificaciones/programados` | A, R | Recordatorios programados (pendientes y enviados) |
+| POST | `/api/v1/notificaciones/programados` | A, R | Programar recordatorio: título, mensaje, fechaHora, destino (TODOS, CLIENTES, PERSONAL, USUARIO), enviarCorreo |
+| DELETE | `/api/v1/notificaciones/programados/{id}` | A, R | Eliminar un recordatorio que aún no se envía |
+| POST | `/api/v1/notificaciones/recordatorios/ejecutar?fecha=` | A, R | Enviar ahora los recordatorios de citas (por defecto, las de mañana) |
 
 ### report-service (8090)
 
@@ -441,6 +448,8 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | GET | `/api/v1/reportes/dashboard` | A, R | Datos del panel principal |
 | GET | `/api/v1/reportes/completo` | A | Reporte completo |
 | GET | `/api/v1/reportes/exportar` | A | Exportar reporte |
+| GET | `/api/v1/reportes/exportar/pdf` | A | Reporte general en PDF |
+| GET | `/api/v1/reportes/carnet/mascotas/{id}` | Dueño, A, R | Carnet de la mascota en PDF (portada con foto, datos, vacunas, atenciones y QR) |
 | GET | `/api/v1/reportes/historial` | A | Historial de reportes generados |
 | GET | `/api/v1/reportes/historial/{id}` | A | Detalle de un reporte |
 | DELETE | `/api/v1/reportes/historial/{id}` | A | Eliminar un reporte del historial |
@@ -554,3 +563,21 @@ Todos siguen la misma organización por capas:
 ---
 
 Proyecto académico — Desarrollo Fullstack II · Duoc UC · 2026
+
+---
+
+## ✉️ Correos reales (Mailtrap o Gmail)
+
+notificacion-service envía los correos (código para recuperar la contraseña, cita confirmada,
+respuesta a un mensaje de contacto, recordatorios). Por defecto están **simulados**: se muestran en la consola.
+Para enviarlos de verdad, define estas variables de entorno antes de iniciar notificacion-service:
+
+| Variable | Mailtrap (pruebas) | Gmail |
+|---|---|---|
+| `CORREO_HABILITADO` | `true` | `true` |
+| `MAIL_HOST` | `sandbox.smtp.mailtrap.io` | `smtp.gmail.com` |
+| `MAIL_PORT` | `2525` | `587` |
+| `MAIL_USERNAME` | usuario del inbox de Mailtrap | tu correo de Gmail |
+| `MAIL_PASSWORD` | contraseña del inbox de Mailtrap | contraseña de aplicación de Google (16 letras) |
+
+Nunca subas estas claves a GitHub.

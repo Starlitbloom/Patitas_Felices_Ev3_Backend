@@ -48,7 +48,9 @@ public class SecurityConfig {
                     "/swagger-ui.html",
                     "/api/v1/auth/login",
                     "/api/v1/auth/registro",
-                    "/api/v1/auth/refresh"
+                    "/api/v1/auth/refresh",
+                    "/api/v1/auth/recuperar",   // Pedir código para recuperar la contraseña
+                    "/api/v1/auth/restablecer"  // Cambiar la contraseña con ese código
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/roles").permitAll()
                 .anyRequest().authenticated()

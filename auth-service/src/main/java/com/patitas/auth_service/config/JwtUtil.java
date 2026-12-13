@@ -66,6 +66,18 @@ public class JwtUtil {
         return crear(claims, usuario.getCorreo(), refreshExpiracionMs);
     }
 
+    /**
+     * Token de sistema de 2 minutos para llamar a otro microservicio cuando no hay
+     * un usuario con sesión (ej: enviar el código de recuperación de contraseña).
+     */
+    public String generarTokenSistema() {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("rol", "SISTEMA");
+        claims.put("nombre", "auth-service");
+        claims.put("tipo", TIPO_ACCESS);
+        return crear(claims, "sistema@patitasfelices.cl", 120_000);
+    }
+
     private String crear(Map<String, Object> claims, String correo, long duracionMs) {
         long ahora = System.currentTimeMillis();
         return Jwts.builder()

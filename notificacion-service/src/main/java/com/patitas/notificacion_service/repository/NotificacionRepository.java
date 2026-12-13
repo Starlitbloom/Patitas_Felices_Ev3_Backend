@@ -16,4 +16,5 @@ public interface NotificacionRepository extends JpaRepository<Notificacion, Long
     long countByCorreoDestinatarioIgnoreCaseAndLeidaFalse(String correo); // Número de la campanita
     long countByLeidaFalse(); // KPI
     long countByTipo(TipoNotificacion tipo); // KPI por tipo
+    boolean existsByReferencia(String referencia); // Evita repetir un recordatorio automático
 }

@@ -3,6 +3,9 @@ package com.patitas.report_service.controller;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.patitas.report_service.model.ReporteGenerado;
+import com.patitas.report_service.service.ReportePdfService;
 import com.patitas.report_service.service.ReporteService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,10 +37,11 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/v1/reportes")
 @RequiredArgsConstructor
-@Tag(name = "Reportes", description = "Dashboard, reporte completo, exportación e historial")
+@Tag(name = "Reportes", description = "Dashboard, reporte completo, exportación (Excel y PDF) e historial")
 public class ReporteController {
 
     private final ReporteService reporteService;
+    private final ReportePdfService reportePdfService;
 
     @Operation(summary = "Dashboard",
         description = "ADMIN y RECEPCIONISTA. Indicadores del inicio del panel: usuarios (solo ADMIN), mascotas, "
@@ -72,6 +77,22 @@ public class ReporteController {
     public ResponseEntity<Map<String, Object>> exportar(Authentication auth,
             @Parameter(hidden = true) @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.ok(reporteService.exportar(authHeader, auth.getName()));
+    }
+
+    @Operation(summary = "Exportar reporte en PDF",
+        description = "Solo ADMIN. Reporte general en PDF (A4) con los mismos indicadores de la página Reportes: "
+            + "usuarios, mascotas, citas, mensajes y notificaciones. Queda registrado en el historial.")
+    @ApiResponse(responseCode = "200", description = "PDF del reporte", content = @Content(mediaType = "application/pdf"))
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/exportar/pdf") // Sin "produces": así los errores igual salen en JSON
+    public ResponseEntity<byte[]> exportarPdf(Authentication auth,
+            @Parameter(hidden = true) @RequestHeader("Authorization") String authHeader) {
+        ReportePdfService.ReportePdf reporte = reportePdfService.generar(authHeader, auth.getName());
+        return ResponseEntity.ok()
+            .contentType(MediaType.APPLICATION_PDF)
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(reporte.nombreArchivo()).build().toString())
+            .body(reporte.pdf());
     }
 
     @Operation(summary = "Historial de reportes", description = "Solo ADMIN. Quién generó cada reporte y cuándo.")

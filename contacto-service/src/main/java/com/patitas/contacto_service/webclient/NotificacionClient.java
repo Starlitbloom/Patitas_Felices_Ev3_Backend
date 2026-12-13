@@ -48,4 +48,29 @@ public class NotificacionClient {
             return false;
         }
     }
+
+    /**
+     * Pide a notificacion-service que envíe un correo (POST /notificaciones/correo).
+     * Se usa para mandar la respuesta al correo de quien escribió, tenga o no cuenta.
+     * Igual que el aviso, si falla no afecta a la respuesta del mensaje.
+     */
+    public boolean enviarCorreo(String para, String asunto, String titulo, String mensaje, String authHeader) {
+        Map<String, String> cuerpo = new HashMap<>();
+        cuerpo.put("para", para);
+        cuerpo.put("asunto", asunto);
+        cuerpo.put("titulo", titulo);
+        cuerpo.put("mensaje", mensaje);
+        try {
+            webClient.post()
+                .uri("/notificaciones/correo")
+                .header("Authorization", authHeader)
+                .bodyValue(cuerpo)
+                .retrieve()
+                .bodyToMono(Void.class)
+                .block();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

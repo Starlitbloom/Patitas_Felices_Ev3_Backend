@@ -120,6 +120,16 @@ public class MensajeService {
                 "/mis-mensajes",
                 authHeader);
         }
+
+        // Correo real con la respuesta, al correo que dejó la persona (tenga o no cuenta)
+        if (guardado.getCorreo() != null && !guardado.getCorreo().isBlank()) {
+            notificacionClient.enviarCorreo(
+                guardado.getCorreo(),
+                "Respuesta a tu consulta: " + guardado.getAsunto(),
+                "Hola " + guardado.getNombre() + ", respondimos tu mensaje",
+                "Tu consulta:\n" + guardado.getMensaje() + "\n\nNuestra respuesta:\n" + guardado.getRespuesta(),
+                authHeader);
+        }
         return guardado;
     }
 

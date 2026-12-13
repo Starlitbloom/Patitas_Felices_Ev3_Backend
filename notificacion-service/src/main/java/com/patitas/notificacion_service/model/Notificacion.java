@@ -64,4 +64,10 @@ public class Notificacion {
 
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private LocalDateTime fechaLectura;
+
+    // Identifica avisos automáticos (ej: "recordatorio-cita-15-2026-12-13")
+    // para no enviar el mismo recordatorio dos veces.
+    @Column(length = 80, unique = true)
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String referencia;
 }

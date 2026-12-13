@@ -25,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.patitas.cita_service.model.Cita;
 import com.patitas.cita_service.service.CitaService;
+import com.patitas.cita_service.webclient.NotificacionClient;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -53,6 +54,13 @@ class CitaControllerTest {
      */
     @Mock
     private CitaService citaService;
+
+    /**
+     * Cliente simulado de notificacion-service
+     * (aviso y correo al confirmar una cita).
+     */
+    @Mock
+    private NotificacionClient notificacionClient;
 
     /**
      * Controlador que se desea probar.
@@ -386,6 +394,57 @@ class CitaControllerTest {
 
         verify(citaService)
                 .cambiarEstado(1L, "Confirmada");
+    }
+
+    /**
+     * Comprueba que al confirmar una cita se avise
+     * al cliente (campanita + correo) reenviando
+     * el token de quien la confirmo.
+     */
+    @Test
+    void confirmarCitaAvisaAlCliente() throws Exception {
+
+        Cita cita = crearCitaEjemplo();
+        cita.setEstado("Confirmada");
+
+        when(citaService.cambiarEstado(1L, "Confirmada"))
+                .thenReturn(cita);
+
+        mockMvc.perform(
+                patch("/api/v1/citas/1/estado")
+                        .header("Authorization", "Bearer token-recepcion")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estado\":\"Confirmada\"}")
+        )
+                .andExpect(status().isOk());
+
+        verify(notificacionClient)
+                .avisarCitaConfirmada(cita, "Bearer token-recepcion");
+    }
+
+    /**
+     * Comprueba que al completar una cita
+     * no se envie el aviso de confirmacion.
+     */
+    @Test
+    void completarCitaNoEnviaAvisoDeConfirmacion() throws Exception {
+
+        Cita cita = crearCitaEjemplo();
+        cita.setEstado("Completada");
+
+        when(citaService.cambiarEstado(1L, "Completada"))
+                .thenReturn(cita);
+
+        mockMvc.perform(
+                patch("/api/v1/citas/1/estado")
+                        .header("Authorization", "Bearer token-recepcion")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estado\":\"Completada\"}")
+        )
+                .andExpect(status().isOk());
+
+        verify(notificacionClient, never())
+                .avisarCitaConfirmada(any(), any());
     }
 
     /**
