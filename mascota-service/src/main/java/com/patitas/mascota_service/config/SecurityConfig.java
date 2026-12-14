@@ -70,6 +70,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // Preflight del navegador
                 // Deja pública la documentación Swagger (se puede abrir sin token)
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
+                // Página de error de Spring: sin esto, cualquier error inesperado (por ejemplo al guardar
+                // en la base de datos) se mostraba como 401 "Debes iniciar sesión" y cerraba la sesión
+                .requestMatchers("/error").permitAll()
                 // TODO lo demás exige estar autenticado (con token válido)
                 .anyRequest().authenticated()
             )

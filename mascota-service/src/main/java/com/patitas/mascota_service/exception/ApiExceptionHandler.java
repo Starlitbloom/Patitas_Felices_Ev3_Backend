@@ -1,12 +1,14 @@
 package com.patitas.mascota_service.exception;
 
-import java.nio.file.AccessDeniedException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -19,6 +21,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  */
 @RestControllerAdvice  // Esta clase vigila TODOS los controllers: si uno lanza un error, lo atrapa aquí y lo convierte en JSON limpio
 public class ApiExceptionHandler {  // Clase que reúne todos los manejadores de errores
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     @ExceptionHandler(RecursoNoEncontradoException.class)  // Atrapa el error "no existe lo que buscas"
     public ResponseEntity<Map<String, Object>> noEncontrado(RecursoNoEncontradoException ex) {  // Recibe el error y devuelve una respuesta JSON
@@ -44,6 +48,21 @@ public class ApiExceptionHandler {  // Clase que reúne todos los manejadores de
     public ResponseEntity<Map<String, Object>> accesoDenegado(AccessDeniedException ex) {  // Recibe el error y devuelve una respuesta JSON
         return respuesta(HttpStatus.FORBIDDEN, null, "No tienes permisos para realizar esta accion.", null);  // Responde 403 con un mensaje fijo
     }  // Cierra el método
+
+    @ExceptionHandler(DataIntegrityViolationException.class)  // Atrapa errores al guardar en MySQL (ej: un dato más largo que la columna)
+    public ResponseEntity<Map<String, Object>> datoInvalido(DataIntegrityViolationException ex) {
+        // En la consola de mascota-service queda el motivo exacto (ej: "Data too long for column 'imagen'")
+        LOG.warn("No se pudo guardar en mascota_db: {}", ex.getMostSpecificCause().getMessage());
+        return respuesta(HttpStatus.BAD_REQUEST, null,
+            "No se pudieron guardar los cambios: algún dato es demasiado largo o no es válido (por ejemplo la foto).", null);
+    }
+
+    @ExceptionHandler(DataAccessException.class)  // Atrapa otros problemas con la base de datos (MySQL apagado, etc.)
+    public ResponseEntity<Map<String, Object>> baseDeDatos(DataAccessException ex) {
+        LOG.warn("Error de base de datos en mascota-service: {}", ex.getMostSpecificCause().getMessage());
+        return respuesta(HttpStatus.SERVICE_UNAVAILABLE, null,
+            "No se pudo acceder a la base de datos de mascotas. Revisa que MySQL esté encendido.", null);
+    }
 
     @ExceptionHandler({ HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class })  // Atrapa dos errores a la vez: JSON mal formado e id que no es número
     public ResponseEntity<Map<String, Object>> peticionInvalida(Exception ex) {  // Recibe cualquiera de los dos errores

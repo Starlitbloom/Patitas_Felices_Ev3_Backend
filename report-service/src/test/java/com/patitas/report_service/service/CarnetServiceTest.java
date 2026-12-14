@@ -136,6 +136,26 @@ class CarnetServiceTest {
     }
 
     @Test
+    void qrEncuesta_devuelveImagenPngEnBase64() {
+        ReflectionTestUtils.setField(carnetService, "sitioUrl", "http://192.168.1.50:5173");
+        when(mascotaClient.obtenerMascota(1L, TOKEN)).thenReturn(Optional.of(luna()));
+
+        CarnetService.QrEncuesta qr = carnetService.qrEncuesta(1L, TOKEN);
+
+        assertEquals("http://192.168.1.50:5173/calificar?mascota=1", qr.url());
+        assertTrue(qr.imagen().startsWith("data:image/png;base64,"));
+    }
+
+    @Test
+    void qrEncuesta_mascotaAjena_return404() {
+        when(mascotaClient.obtenerMascota(99L, TOKEN)).thenReturn(Optional.empty());
+
+        NegocioException e = assertThrows(NegocioException.class, () -> carnetService.qrEncuesta(99L, TOKEN));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+    }
+
+    @Test
     void numeroFicha_seisDigitosConPrefijo() {
         assertEquals("PF-000001", CarnetService.numeroFicha(1));
         assertEquals("PF-000123", CarnetService.numeroFicha("123"));

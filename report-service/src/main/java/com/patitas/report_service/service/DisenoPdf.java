@@ -38,6 +38,7 @@ final class DisenoPdf {
     enum Peso { REGULAR, MEDIUM, BOLD }
 
     private static final Map<Peso, BaseFont> POPPINS = new HashMap<>();
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(DisenoPdf.class);
 
     private DisenoPdf() {
     }
@@ -89,10 +90,22 @@ final class DisenoPdf {
 
     /** Imagen de src/main/resources (ej: "/carnet/especies/gato.png"); null si no está. */
     static Image recurso(String ruta) {
-        try (InputStream in = DisenoPdf.class.getResourceAsStream(ruta)) {
-            return in == null ? null : Image.getInstance(in.readAllBytes());
-        } catch (Exception e) {
+        byte[] bytes = bytesRecurso(ruta);
+        if (bytes == null) {
+            LOG.warn("No se encontró {} en src/main/resources de report-service", ruta);
             return null;
+        }
+        try {
+            return Image.getInstance(bytes);
+        } catch (Exception e) {
+            // Si OpenPDF no entiende el PNG, se lee con Java (ImageIO) y se vuelve a intentar
+            try {
+                java.awt.image.BufferedImage leida = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+                return leida == null ? null : Image.getInstance(leida, null);
+            } catch (Exception otro) {
+                LOG.warn("No se pudo leer la imagen {}: {}", ruta, otro.getMessage());
+                return null;
+            }
         }
     }
 
@@ -133,14 +146,24 @@ final class DisenoPdf {
 
     /** Logo de Patitas Felices (src/main/resources/carnet/logo-patitas.png); null si no está. */
     static Image logo() {
-        try (InputStream in = DisenoPdf.class.getResourceAsStream("/carnet/logo-patitas.png")) {
-            if (in == null) {
-                return null;
-            }
-            return Image.getInstance(in.readAllBytes());
-        } catch (Exception e) {
-            return null;
+        Image logo = recurso("/carnet/logo-patitas.png");
+        if (logo != null) {
+            return logo;
         }
+        // Respaldo: el mismo logo que usa el frontend (public/img/logo-patitas.png)
+        try {
+            java.net.http.HttpResponse<byte[]> r = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:5173/img/logo-patitas.png"))
+                    .timeout(java.time.Duration.ofSeconds(3)).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            if (r.statusCode() == 200) {
+                return Image.getInstance(r.body());
+            }
+        } catch (Exception e) {
+            // Sin logo
+        }
+        LOG.warn("No se encontró el logo: revisa que exista src/main/resources/carnet/logo-patitas.png en report-service");
+        return null;
     }
 
     /** Rectángulo de color que cubre toda la página (se dibuja debajo del contenido). */

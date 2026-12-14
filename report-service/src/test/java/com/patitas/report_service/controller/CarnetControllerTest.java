@@ -55,4 +55,15 @@ class CarnetControllerTest {
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.campo").value("mascotaId"));
     }
+
+    @Test
+    void qr_devuelveLaDireccionYLaImagen() throws Exception {
+        when(carnetService.qrEncuesta(1L, "Bearer abc")).thenReturn(
+            new CarnetService.QrEncuesta("http://192.168.1.50:5173/calificar?mascota=1", "data:image/png;base64,iVBOR"));
+
+        mockMvc.perform(get("/api/v1/reportes/carnet/mascotas/1/qr").header("Authorization", "Bearer abc"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.url").value("http://192.168.1.50:5173/calificar?mascota=1"))
+            .andExpect(jsonPath("$.imagen").value("data:image/png;base64,iVBOR"));
+    }
 }

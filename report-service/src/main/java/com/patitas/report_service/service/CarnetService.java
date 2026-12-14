@@ -139,6 +139,22 @@ public class CarnetService {
         return new Carnet("carnet-" + slug(valor(mascota, "nombre")) + ".pdf", pdf);
     }
 
+    /** QR de la encuesta para mostrarlo en la ficha de la mascota y escanearlo con el celular. */
+    public record QrEncuesta(String url, String imagen) {}
+
+    /**
+     * Mismo QR del carnet (con patitas) como imagen PNG en base64, listo para un {@code <img src>}.
+     * Solo para quien puede ver la mascota (dueño, admin o recepcionista).
+     */
+    public QrEncuesta qrEncuesta(Long mascotaId, String authHeader) {
+        Map<String, Object> mascota = mascotaClient.obtenerMascota(mascotaId, authHeader)
+            .orElseThrow(() -> new NegocioException("mascotaId",
+                "No encontramos la mascota o no tienes permiso para verla.", HttpStatus.NOT_FOUND));
+        String url = urlEncuesta(mascota);
+        String png = Base64.getEncoder().encodeToString(generarQrPng(url, 600));
+        return new QrEncuesta(url, "data:image/png;base64," + png);
+    }
+
     /* =========================================================
        DIRECCIÓN DEL QR: encuesta de satisfacción
     ========================================================= */
@@ -243,7 +259,7 @@ public class CarnetService {
                     g.fill(new RoundRectangle2D.Double(x, y, 7 * s, 7 * s, 4.4 * s, 4.4 * s));
                     g.setColor(Color.WHITE);
                     g.fill(new RoundRectangle2D.Double(x + s, y + s, 5 * s, 5 * s, 3 * s, 3 * s));
-                    dibujarPataEsquina(g, x + 3.5 * s, y + 3.5 * s, 3.6 * s, QR_COLOR);
+                    dibujarPataEsquina(g, x + 3.5 * s, y + 3.5 * s, 3.8 * s, QR_COLOR);
                 }
 
                 // Centro: círculo blanco con borde rosado y una patita rosada
@@ -275,14 +291,17 @@ public class CarnetService {
         return !esquina && m.get(col, fila) == 1;
     }
 
-    /** Pata "gordita" para las esquinas: los dedos tocan la almohadilla para que el lector la vea como un bloque. */
+    /**
+     * Pata de las esquinas: los cuatro dedos se ven separados (forma de pata), pero tocan la
+     * almohadilla para que el centro siga siendo un bloque oscuro que el celular reconoce.
+     */
     private static void dibujarPataEsquina(Graphics2D g, double cx, double cy, double d, Color color) {
         g.setColor(color);
-        elipse(g, cx, cy + 0.10 * d, 0.42 * d, 0.33 * d);
+        elipse(g, cx, cy + 0.12 * d, 0.41 * d, 0.31 * d);
         double r = 0.15 * d;
         for (int lado : new int[] { -1, 1 }) {
-            elipse(g, cx + lado * 0.30 * d, cy - 0.22 * d, r, r * 1.15);
-            elipse(g, cx + lado * 0.11 * d, cy - 0.37 * d, r, r * 1.15);
+            elipse(g, cx + lado * 0.34 * d, cy - 0.16 * d, r, r * 1.15);
+            elipse(g, cx + lado * 0.125 * d, cy - 0.36 * d, r, r * 1.15);
         }
     }
 
@@ -379,6 +398,7 @@ public class CarnetService {
     /** Pie de página de las páginas interiores (no en la portada ni en la contraportada). */
     private static final class PiePagina extends PdfPageEventHelper {
         private final String nombre;
+        private final Image logo = DisenoPdf.logo();
         private boolean activo;
 
         PiePagina(String nombre) {
@@ -392,11 +412,22 @@ public class CarnetService {
             }
             PdfContentByte cb = writer.getDirectContent();
             float ancho = document.getPageSize().getWidth();
+            float alto = document.getPageSize().getHeight();
             cb.saveState();
             cb.setColorFill(DisenoPdf.ROSA);
-            cb.rectangle(0, document.getPageSize().getHeight() - 8, ancho, 8);
+            cb.rectangle(0, alto - 8, ancho, 8);
             cb.fill();
             cb.restoreState();
+            // Logo pequeño arriba a la derecha de las páginas interiores
+            if (logo != null) {
+                try {
+                    logo.scaleToFit(70, 28);
+                    logo.setAbsolutePosition(ancho - 24 - logo.getScaledWidth(), alto - 16 - logo.getScaledHeight());
+                    cb.addImage(logo);
+                } catch (Exception e) {
+                    // Si el logo falla, la página sigue sin él
+                }
+            }
             ColumnText.showTextAligned(cb, Element.ALIGN_CENTER,
                 new Phrase(DisenoPdf.MARCA + " · Carnet de " + nombre + " · página " + writer.getPageNumber(),
                     DisenoPdf.poppins(7.5f, Peso.REGULAR, DisenoPdf.GRIS)),
@@ -408,7 +439,7 @@ public class CarnetService {
                             List<Map<String, Object>> atenciones, byte[] qrPng) {
         try {
             ByteArrayOutputStream salida = new ByteArrayOutputStream();
-            Document doc = new Document(PageSize.A5, 34, 34, 40, 46);
+            Document doc = new Document(PageSize.A5, 34, 34, 52, 46);
             PdfWriter writer = PdfWriter.getInstance(doc, salida);
             PiePagina pie = new PiePagina(valor(mascota, "nombre"));
             writer.setPageEvent(pie);
@@ -479,7 +510,7 @@ public class CarnetService {
         // Tarjeta blanca con la foto en círculo
         float tarjetaAncho = 236;
         DisenoPdf.tarjetaConSombra(cb, centro - tarjetaAncho / 2, 262, tarjetaAncho, 220, 24);
-        float radio = 98;
+        float radio = 104; // foto grande: casi todo el alto de la tarjeta
         float cy = 372;
         cb.saveState();
         cb.setColorFill(DisenoPdf.BLANCO);

@@ -20,7 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Carnet de la mascota en PDF con QR.
+ * Carnet de la mascota en PDF con QR, y el QR solo (para verlo en pantalla y escanearlo con el celular).
  * Lo puede descargar cualquier usuario con sesión: el cliente solo el de SUS mascotas
  * (lo controla mascota-service con el token reenviado) y el personal el de cualquiera.
  */
@@ -45,5 +45,16 @@ public class CarnetController {
             .header(HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition.attachment().filename(carnet.nombreArchivo()).build().toString())
             .body(carnet.pdf());
+    }
+
+    @Operation(summary = "QR de la encuesta de una mascota",
+        description = "El mismo QR del carnet, como imagen PNG en base64, y la dirección a la que lleva "
+            + "(encuesta de satisfacción). Para mostrarlo en pantalla y escanearlo con el celular.")
+    @ApiResponse(responseCode = "200", description = "{ url, imagen }")
+    @ApiResponse(responseCode = "404", description = "La mascota no existe o no es del usuario", content = @Content)
+    @GetMapping("/mascotas/{id}/qr")
+    public ResponseEntity<CarnetService.QrEncuesta> qr(@PathVariable Long id,
+                                                       @Parameter(hidden = true) @RequestHeader(HttpHeaders.AUTHORIZATION) String authHeader) {
+        return ResponseEntity.ok(carnetService.qrEncuesta(id, authHeader));
     }
 }
