@@ -31,24 +31,30 @@ class DataInitializerTest {
     // TEST 1: Con la tabla vacía se cargan los 5 integrantes del equipo
     @Test
     void cargaElEquipoSiLaTablaEstaVacia() {
-        when(repository.count()).thenReturn(0L);
+        when(repository.findAll()).thenReturn(List.of());
 
         dataInitializer.run();
 
         ArgumentCaptor<Veterinario> captor = ArgumentCaptor.forClass(Veterinario.class);
         verify(repository, times(5)).save(captor.capture());
-
         List<Veterinario> guardados = captor.getAllValues();
         assertEquals("Dra. Fernanda Ríos", guardados.get(0).getNombre());
         assertEquals(3, guardados.stream().filter(v -> "Médico veterinario".equals(v.getCargo())).count());
         assertTrue(guardados.stream().allMatch(v -> v.getCorreo() != null && v.getHorario() != null));
     }
 
-    // TEST 2: Si ya hay datos no se duplican al reiniciar
+    // TEST 2: Si los integrantes ya existen (mismo correo) no se duplican al reiniciar
     @Test
     void noDuplicaSiYaHayDatos() {
-        when(repository.count()).thenReturn(5L);
+        // Primera vez: tabla vacía, se guardan los 5
+        when(repository.findAll()).thenReturn(List.of());
+        dataInitializer.run();
+        ArgumentCaptor<Veterinario> captor = ArgumentCaptor.forClass(Veterinario.class);
+        verify(repository, times(5)).save(captor.capture());
 
+        // Segunda vez: ya están los 5 en la base de datos
+        clearInvocations(repository);
+        when(repository.findAll()).thenReturn(captor.getAllValues());
         dataInitializer.run();
 
         verify(repository, never()).save(any(Veterinario.class));

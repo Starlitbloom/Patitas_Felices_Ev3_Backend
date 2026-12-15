@@ -105,10 +105,10 @@ Los servicios son **stateless**: no guardan sesión; toda la información del us
 | mascota-service | 8082 | `mascota_db` | `/api/v1/mascotas`, `/api/v1/solicitudes` | fanny698 | Fichas de mascotas y solicitudes de cambio de datos |
 | historial-service | 8083 | `historial_db` | `/api/v1/historial` | fanny698 | Atenciones clínicas y vacunas de cada mascota |
 | servicio-clinico-service | 8084 | `servicio_clinico_db` | `/api/v1/servicios` | fanny698 | Catálogo de servicios clínicos (cirugías, exámenes, etc.) |
-| veterinario-service | 8085 | `veterinario_db` | `/api/veterinarios` | Rocío | Equipo de veterinarios |
-| cita-service | 8086 | `cita_db` | `/api/citas` | Rocío | Agenda y gestión de citas |
-| novedad-service | 8087 | `novedad_db` | `/api/novedades` | Rocío | Noticias y novedades de la clínica |
-| contacto-service | 8088 | `contacto_db` | `/api/v1/mensajes` | María | Mensajes del formulario de contacto |
+| veterinario-service | 8085 | `veterinario_db` | `/api/v1/veterinarios` | Rocío | Equipo de veterinarios |
+| cita-service | 8086 | `cita_db` | `/api/v1/citas` | Rocío | Agenda y gestión de citas |
+| novedad-service | 8087 | `novedad_db` | `/api/v1/novedades` | Rocío | Noticias y novedades de la clínica |
+| contacto-service | 8088 | `contacto_db` | `/api/v1/mensajes`, `/api/v1/encuestas` | María | Mensajes del formulario de contacto |
 | notificacion-service | 8089 | `notificacion_db` | `/api/v1/notificaciones` | María | Notificaciones para los usuarios |
 | report-service | 8090 | `report_db` | `/api/v1/reportes` | María | Reportes y estadísticas para el panel de administración |
 | eureka-server | 8761 | — | — | Equipo | Registro de microservicios (Netflix Eureka) |
@@ -157,6 +157,8 @@ Las tablas las crea Hibernate solo, pero las bases deben existir. Se crean todas
 ```bash
 docker exec mysql-patitas mysql -uroot -e "CREATE DATABASE IF NOT EXISTS auth_db; CREATE DATABASE IF NOT EXISTS mascota_db; CREATE DATABASE IF NOT EXISTS historial_db; CREATE DATABASE IF NOT EXISTS servicio_clinico_db; CREATE DATABASE IF NOT EXISTS veterinario_db; CREATE DATABASE IF NOT EXISTS cita_db; CREATE DATABASE IF NOT EXISTS novedad_db; CREATE DATABASE IF NOT EXISTS contacto_db; CREATE DATABASE IF NOT EXISTS notificacion_db; CREATE DATABASE IF NOT EXISTS report_db;"
 ```
+
+> **Con XAMPP no hay que crear las bases a mano:** cada servicio tiene `?createDatabaseIfNotExist=true` en su URL, así que crea su base al iniciar, y Hibernate crea las tablas (`ddl-auto=update`). Si se prefiere, `crear-bases.sql` las crea todas desde phpMyAdmin (pestaña SQL).
 
 ### 4. Ejecutar los servicios
 
@@ -323,6 +325,7 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | PUT | `/api/v1/mascotas/{id}` | A, R | Actualizar mascota |
 | DELETE | `/api/v1/mascotas/{id}` | A | Eliminar mascota y sus solicitudes |
 | POST | `/api/v1/mascotas/{id}/solicitudes` | Sesión | Solicitar cambio de datos |
+| GET | `/api/v1/mascotas/{id}/solicitudes` | Sesión | Solicitudes de una mascota (dueño o personal) |
 | GET | `/api/v1/solicitudes?estado=` | A, R | Listar solicitudes de cambio |
 | PUT | `/api/v1/solicitudes/{id}/aprobar` | A, R | Aprobar: aplica los cambios a la mascota |
 | PUT | `/api/v1/solicitudes/{id}/rechazar` | A, R | Rechazar la solicitud |
@@ -381,34 +384,35 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 
 | Método | Ruta | Permiso | Descripción |
 |---|---|---|---|
-| GET | `/api/veterinarios` | Público | Listar veterinarios |
-| GET | `/api/veterinarios/{id}` | Público | Obtener veterinario |
-| POST | `/api/veterinarios` | A | Crear veterinario |
-| PUT | `/api/veterinarios/{id}` | A | Actualizar veterinario |
-| DELETE | `/api/veterinarios/{id}` | A | Eliminar veterinario |
+| GET | `/api/v1/veterinarios` | Público | Listar veterinarios |
+| GET | `/api/v1/veterinarios/{id}` | Público | Obtener veterinario |
+| POST | `/api/v1/veterinarios` | A | Crear veterinario |
+| PUT | `/api/v1/veterinarios/{id}` | A | Actualizar veterinario |
+| DELETE | `/api/v1/veterinarios/{id}` | A | Eliminar veterinario |
 
 ### cita-service (8086)
 
 | Método | Ruta | Permiso | Descripción |
 |---|---|---|---|
-| GET | `/api/citas` | A | Listar todas las citas |
-| GET | `/api/citas/mis-citas` | Sesión | Citas del usuario de la sesión |
-| GET | `/api/citas/{id}` | Sesión | Detalle de una cita |
-| POST | `/api/citas` | Sesión | Solicitar una cita |
-| PUT | `/api/citas/{id}` | Sesión | Modificar una cita |
-| PATCH | `/api/citas/{id}/cancelar` | Sesión | Cancelar una cita |
-| PATCH | `/api/citas/{id}/estado` | A | Cambiar el estado de una cita |
-| DELETE | `/api/citas/{id}` | A | Eliminar una cita |
+| GET | `/api/v1/citas` | A, R | Listar todas las citas |
+| GET | `/api/v1/citas/horarios-ocupados?veterinarioId=` | Sesión | Horas ocupadas de un veterinario (sin datos de otros clientes) |
+| GET | `/api/v1/citas/mis-citas` | Sesión | Citas del usuario de la sesión |
+| GET | `/api/v1/citas/{id}` | Sesión | Detalle de una cita |
+| POST | `/api/v1/citas` | Sesión | Solicitar una cita |
+| PUT | `/api/v1/citas/{id}` | Sesión | Modificar una cita |
+| PATCH | `/api/v1/citas/{id}/cancelar` | Sesión | Cancelar una cita |
+| PATCH | `/api/v1/citas/{id}/estado` | A, R | Cambiar el estado de una cita (al confirmar avisa al cliente) |
+| DELETE | `/api/v1/citas/{id}` | A | Eliminar una cita |
 
 ### novedad-service (8087)
 
 | Método | Ruta | Permiso | Descripción |
 |---|---|---|---|
-| GET | `/api/novedades` | Público | Listar novedades |
-| GET | `/api/novedades/{id}` | Público | Obtener novedad |
-| POST | `/api/novedades` | A | Crear novedad |
-| PUT | `/api/novedades/{id}` | A | Actualizar novedad |
-| DELETE | `/api/novedades/{id}` | A | Eliminar novedad |
+| GET | `/api/v1/novedades` | Público | Listar novedades |
+| GET | `/api/v1/novedades/{id}` | Público | Obtener novedad |
+| POST | `/api/v1/novedades` | A | Crear novedad |
+| PUT | `/api/v1/novedades/{id}` | A | Actualizar novedad |
+| DELETE | `/api/v1/novedades/{id}` | A | Eliminar novedad |
 
 ### contacto-service (8088)
 
@@ -453,6 +457,7 @@ Leyenda de permisos: **Público** = sin token · **Sesión** = cualquier usuario
 | GET | `/api/v1/reportes/exportar` | A | Exportar reporte |
 | GET | `/api/v1/reportes/exportar/pdf` | A | Reporte general en PDF |
 | GET | `/api/v1/reportes/carnet/mascotas/{id}` | Dueño, A, R | Carnet de la mascota en PDF (portada con foto, datos, vacunas, atenciones y QR a la encuesta) |
+| GET | `/api/v1/reportes/carnet/mascotas/{id}/qr` | Dueño, A, R | QR de la encuesta (url + imagen PNG en base64) |
 | GET | `/api/v1/reportes/historial` | A | Historial de reportes generados |
 | GET | `/api/v1/reportes/historial/{id}` | A | Detalle de un reporte |
 | DELETE | `/api/v1/reportes/historial/{id}` | A | Eliminar un reporte del historial |
@@ -494,13 +499,27 @@ Las pruebas usan **JUnit 5 + Mockito**: los repositorios se simulan, por lo que 
 ./mvnw clean test          # Windows: .\mvnw.cmd clean test
 ```
 
+Para correr las pruebas de **los 10 servicios de una vez** (muestra un resumen al final):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\probar-todo.ps1
+```
+
 | Servicio | Pruebas | Qué validan |
 |---|---|---|
-| mascota-service | 10 | Visibilidad por dueño, solicitudes pendientes/aprobadas, una pendiente a la vez, permisos |
-| historial-service | 9 | CRUD de atenciones y vacunas, cálculo de estado, regla de fechas, 404 |
-| servicio-clinico-service | 7 | Filtros por especie/grupo, nombre único, especies válidas, activo por defecto |
+| auth-service | 50 | JWT, login, registro, refresh, recuperar contraseña, usuarios, roles y validaciones (RUN, correo) |
+| mascota-service | 20 | Visibilidad por dueño, solicitudes pendientes/aprobadas, CRUD por REST y manejo de errores |
+| historial-service | 18 | CRUD de atenciones y vacunas, cálculo de estado, regla de fechas, 400/404 |
+| servicio-clinico-service | 16 | Filtros por especie/grupo, nombre único, especies válidas, CRUD por REST |
+| veterinario-service | 18 | CRUD, correo duplicado, carga de datos de ejemplo |
+| cita-service | 28 | Citas propias/ajenas, fechas, estados, aviso al confirmar |
+| novedad-service | 14 | CRUD de novedades |
+| contacto-service | 32 | Mensajes, respuestas y encuesta de satisfacción |
+| notificacion-service | 50 | Notificaciones, copia por correo, recordatorios de citas y programados |
+| report-service | 42 | Dashboard, reportes, PDF, carnet y QR |
+| **Total** | **288** | |
 
-Los servicios de María y Rocío también incluyen sus pruebas (de service y de controller) en `src/test`.
+El detalle de cada prueba está en el *Documento de Cobertura del Testing*.
 
 ---
 
